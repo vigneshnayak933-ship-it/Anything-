@@ -1,0 +1,3036 @@
+--=====================================================================
+--  GIRL GAME  v3  --  PART 1 / 2
+--  Delta / mobile executor. Replaces every older version.
+--  Moveable girl button, stuck-poop + lick-ass chain, player strip +
+--  dick + cum counter, pee-sight auto-strip, sex positions.
+--=====================================================================
+
+local Players      = game:GetService("Players")
+local RunService   = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UIS          = game:GetService("UserInputService")
+local WS           = game:GetService("Workspace")
+local CAM          = WS.CurrentCamera
+
+local LP = Players.LocalPlayer
+
+local function uiParent()
+	local ok, h = pcall(function() return gethui() end)
+	if ok and h then return h end
+	return LP:WaitForChild("PlayerGui")
+end
+local PARENT = uiParent()
+
+--=====================================================================
+-- WIPE OLD
+--=====================================================================
+for _, n in ipairs({ "GirlDummyUI", "GirlDummyUI2", "GirlGameUI" }) do
+	local o = PARENT:FindFirstChild(n)
+	if o then o:Destroy() end
+end
+for _, n in ipairs({ "GirlDummy", "GirlDummyFX", "GirlGameFX" }) do
+	local o = WS:FindFirstChild(n)
+	if o then o:Destroy() end
+end
+
+local function mk(cls, props, parent)
+	local o = Instance.new(cls)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
+--=====================================================================
+-- PALETTE / STATE
+--=====================================================================
+local SKIN   = Color3.fromRGB(255, 214, 170)
+local SKIN2  = Color3.fromRGB(238, 186, 142)
+local NIP    = Color3.fromRGB(232, 150, 155)
+local PUSSY  = Color3.fromRGB(226, 138, 150)
+local HAIR   = Color3.fromRGB(74, 44, 28)
+local SHIRT  = Color3.fromRGB(255, 120, 168)
+local SKIRT  = Color3.fromRGB(126, 96, 208)
+local POOP1  = Color3.fromRGB(96, 62, 34)
+local POOP2  = Color3.fromRGB(140, 96, 54)
+local CORN   = Color3.fromRGB(226, 190, 92)
+local PEEC   = Color3.fromRGB(255, 238, 120)
+local CUMC   = Color3.fromRGB(248, 248, 240)
+local STINK  = Color3.fromRGB(150, 220, 130)
+local PINK   = Color3.fromRGB(255, 105, 160)
+local DARK   = Color3.fromRGB(22, 20, 28)
+local MID    = Color3.fromRGB(38, 33, 46)
+local BTN    = Color3.fromRGB(46, 40, 56)
+local BTN2   = Color3.fromRGB(58, 50, 70)
+
+local rig, joints, conn, fxFolder
+local rigParts = {}
+local posCF = CFrame.new()
+local action, phase, token, strain = "idle", 0, 0, false
+local cur, curRoot = {}, CFrame.new()
+local skirtAmt, gluteAmt, breastAmt, lastMove = 0, 0, 0, 0
+local lastPoop, stuckPoop
+local naked, lickCount = false, 0
+local playerNaked, playerDick, playerSaved, basePlayerCF = false, nil, nil, nil
+
+--=====================================================================
+-- UI
+--=====================================================================
+local screen = mk("ScreenGui", {
+	Name = "GirlGameUI", ResetOnSpawn = false, IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 1000,
+}, PARENT)
+
+local toggle = mk("TextButton", {
+	Size = UDim2.fromOffset(88, 46), Position = UDim2.new(0, 16, 1, -94),
+	BackgroundColor3 = PINK, Text = "Girl", TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamBold, TextSize = 18, BorderSizePixel = 0, AutoButtonColor = true,
+}, screen)
+mk("UICorner", { CornerRadius = UDim.new(0, 12) }, toggle)
+mk("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1.5, Transparency = 0.55 }, toggle)
+
+-- moveable girl button
+do
+	local dragging, moved, dragStart, startPos
+	toggle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging, moved = true, false
+			dragStart = i.Position
+			startPos = toggle.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - dragStart
+			if math.abs(d.X) + math.abs(d.Y) > 6 then moved = true end
+			if moved then
+				toggle.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+					startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
+		end
+	end)
+	toggle.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+			if not moved then
+				panel.Visible = not panel.Visible
+				if not rig then spawnGirl() end
+			end
+		end
+	end)
+end
+
+local panel = mk("Frame", {
+	Name = "Panel", Size = UDim2.fromOffset(308, 424), AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = DARK,
+	BorderSizePixel = 0, Visible = false,
+}, screen)
+mk("UICorner", { CornerRadius = UDim.new(0, 14) }, panel)
+mk("UIStroke", { Color = PINK, Thickness = 1.5 }, panel)
+
+local header = mk("Frame", {
+	Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = MID, BorderSizePixel = 0,
+}, panel)
+mk("UICorner", { CornerRadius = UDim.new(0, 14) }, header)
+mk("TextLabel", {
+	Size = UDim2.new(1, -60, 1, 0), Position = UDim2.fromOffset(14, 0),
+	BackgroundTransparency = 1, Text = "GIRL GAME", TextXAlignment = Enum.TextXAlignment.Left,
+	Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = Color3.new(1, 1, 1),
+}, header)
+local closeBtn = mk("TextButton", {
+	Size = UDim2.fromOffset(46, 46), Position = UDim2.new(1, -46, 0, 0),
+	BackgroundTransparency = 1, Text = "X", Font = Enum.Font.GothamBold,
+	TextSize = 16, TextColor3 = Color3.fromRGB(205, 205, 215),
+}, header)
+
+local statusLabel = mk("TextLabel", {
+	Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 50),
+	BackgroundTransparency = 1, Text = "", TextXAlignment = Enum.TextXAlignment.Left,
+	Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = Color3.fromRGB(255, 200, 120),
+	TextWrapped = true,
+}, panel)
+
+local body = mk("ScrollingFrame", {
+	Size = UDim2.new(1, -16, 1, -84), Position = UDim2.fromOffset(8, 76),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+	CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollBarImageColor3 = PINK,
+}, panel)
+mk("UIGridLayout", {
+	CellSize = UDim2.fromOffset(90, 36), CellPadding = UDim2.fromOffset(6, 6),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, body)
+
+local pad = mk("Frame", {
+	Name = "MovePad", Size = UDim2.fromOffset(174, 174), AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -16), BackgroundColor3 = DARK,
+	BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false,
+}, screen)
+mk("UICorner", { CornerRadius = UDim.new(0, 16) }, pad)
+mk("UIStroke", { Color = PINK, Thickness = 1.5, Transparency = 0.25 }, pad)
+
+local function padBtn(text, pos, anchor)
+	local b = mk("TextButton", {
+		Size = UDim2.fromOffset(50, 50), Position = pos, AnchorPoint = anchor,
+		BackgroundColor3 = BTN2, Text = text, Font = Enum.Font.GothamBold,
+		TextSize = 20, TextColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+		AutoButtonColor = true,
+	}, pad)
+	mk("UICorner", { CornerRadius = UDim.new(0, 11) }, b)
+	mk("UIStroke", { Color = PINK, Thickness = 1, Transparency = 0.5 }, b)
+	return b
+end
+
+local btnUp    = padBtn("^", UDim2.new(0.5, 0, 0, 12),  Vector2.new(0.5, 0))
+local btnDown  = padBtn("v", UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1))
+local btnLeft  = padBtn("<", UDim2.new(0, 12, 0.5, 0),  Vector2.new(0, 0.5))
+local btnRight = padBtn(">", UDim2.new(1, -12, 0.5, 0), Vector2.new(1, 0.5))
+mk("TextLabel", {
+	Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0.5, 0, 0.5, 0),
+	AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1,
+	Text = "MOVE", Font = Enum.Font.GothamBold, TextSize = 9,
+	TextColor3 = Color3.fromRGB(150, 145, 160),
+}, pad)
+
+local function setStatus(txt)
+	statusLabel.Text = txt
+end
+
+do
+	local dragging, dragStart, startPos
+	header.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = i.Position
+			startPos = panel.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - dragStart
+			panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+--=====================================================================
+-- BASE HELPERS
+--=====================================================================
+local function ignoreList()
+	local ig = {}
+	if LP.Character then table.insert(ig, LP.Character) end
+	if rig then table.insert(ig, rig) end
+	if fxFolder then table.insert(ig, fxFolder) end
+	return ig
+end
+
+local function floorAt(pos)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList()
+	local hit = WS:Raycast(pos + Vector3.new(0, 1.5, 0), Vector3.new(0, -40, 0), rp)
+	if hit then return hit.Position end
+	return Vector3.new(pos.X, pos.Y - 3, pos.Z)
+end
+
+local function wallClamp(dir, dist)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList()
+	local hit = WS:Raycast(posCF.Position + Vector3.new(0, 0.2, 0), dir * (dist + 1.15), rp)
+	if hit then return math.clamp(hit.Distance - 1.05, 0.05, dist) end
+	return dist
+end
+
+local function fxPart(shape, size, color, neon, mat)
+	local p = Instance.new("Part")
+	p.Shape = shape
+	p.Size = size
+	p.Color = color
+	p.Material = mat or (neon and Enum.Material.Neon or Enum.Material.SmoothPlastic)
+	p.Anchored = true
+	p.CanCollide = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = fxFolder
+	return p
+end
+
+local function stink(anchorPart, col)
+	if not anchorPart or not anchorPart.Parent then return end
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	pe.Color = ColorSequence.new(col)
+	pe.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(0.6, 0.7),
+		NumberSequenceKeypoint.new(1, 1.25),
+	})
+	pe.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	pe.Lifetime = NumberRange.new(1.3, 2.1)
+	pe.Speed = NumberRange.new(0.7, 1.5)
+	pe.SpreadAngle = Vector2.new(28, 28)
+	pe.Rate = 8
+	pe.LightEmission = 0.5
+	pe.Parent = anchorPart
+
+	for i = 1, 10 do
+		task.delay(i * 0.4, function()
+			if not anchorPart.Parent then return end
+			local w = fxPart(Enum.PartType.Ball, Vector3.new(0.22, 0.22, 0.22), col, true)
+			w.Transparency = 0.35
+			local base = anchorPart.Position + Vector3.new(math.random(-20, 20) / 100, 0.3, math.random(-20, 20) / 100)
+			w.CFrame = CFrame.new(base)
+			TweenService:Create(w, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(base + Vector3.new(math.random(-30, 30) / 100, 2.6, math.random(-30, 30) / 100)),
+				Size = Vector3.new(0.75, 0.75, 0.75),
+				Transparency = 1,
+			}):Play()
+			task.delay(1.6, function() w:Destroy() end)
+		end)
+	end
+end
+
+--=====================================================================
+-- PLAYER HELPERS
+--=====================================================================
+local function char()
+	local c = LP.Character
+	if not c then return nil end
+	return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
+end
+
+local function torsoOf(c)
+	return c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("LowerTorso")
+end
+
+local function playerFreeze(on)
+	local c, hrp, hum = char()
+	if not c or not hrp or not hum then return end
+	if on then
+		if playerSaved then return end
+		playerSaved = { cf = hrp.CFrame, ps = hum.PlatformStand }
+		hum.PlatformStand = true
+		hrp.Anchored = true
+	else
+		hrp.Anchored = false
+		if playerSaved then
+			hrp.CFrame = playerSaved.cf
+			hum.PlatformStand = playerSaved.ps
+		else
+			hum.PlatformStand = false
+		end
+		playerSaved = nil
+	end
+end
+
+local function stripPlayer()
+	local c = char()
+	if not c or playerNaked then return end
+	for _, d in ipairs(c:GetDescendants()) do
+		if d:IsA("Accessory") or d:IsA("Shirt") or d:IsA("Pants") then d:Destroy() end
+	end
+	local names = {
+		"Torso", "UpperTorso", "LowerTorso",
+		"Left Arm", "Right Arm", "LeftUpperArm", "RightUpperArm",
+		"LeftLowerArm", "RightLowerArm", "Left Hand", "Right Hand",
+		"Left Leg", "Right Leg", "LeftUpperLeg", "RightUpperLeg",
+		"LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
+	}
+	for _, n in ipairs(names) do
+		local p = c:FindFirstChild(n)
+		if p and p:IsA("BasePart") then p.Color = SKIN end
+	end
+	playerNaked = true
+end
+
+local function addDick()
+	local c = char()
+	if not c or playerDick then return end
+	local torso = torsoOf(c)
+	if not torso then return end
+
+	local model = Instance.new("Model")
+	model.Name = "PlayerDick"
+
+	local function bp(name, size, color, shape)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Shape = shape or Enum.PartType.Block
+		p.Anchored = false
+		p.CanCollide = false
+		p.Massless = true
+		p.Parent = model
+		return p
+	end
+
+	local shaft = bp("Shaft", Vector3.new(0.9, 0.34, 0.34), SKIN, Enum.PartType.Cylinder)
+	shaft.CFrame = torso.CFrame * CFrame.new(0, -0.62, -0.5) * CFrame.Angles(-0.5, math.rad(90), 0)
+
+	local tip = bp("Tip", Vector3.new(0.36, 0.36, 0.36), NIP, Enum.PartType.Ball)
+	tip.CFrame = torso.CFrame * CFrame.new(0, -0.42, -0.92)
+
+	local b1 = bp("Ball1", Vector3.new(0.3, 0.3, 0.3), SKIN2, Enum.PartType.Ball)
+	b1.CFrame = torso.CFrame * CFrame.new(0.17, -0.82, -0.32)
+	local b2 = bp("Ball2", Vector3.new(0.3, 0.3, 0.3), SKIN2, Enum.PartType.Ball)
+	b2.CFrame = torso.CFrame * CFrame.new(-0.17, -0.82, -0.32)
+
+	for _, p in ipairs({ shaft, tip, b1, b2 }) do
+		mk("WeldConstraint", { Part0 = torso, Part1 = p }, torso)
+	end
+
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	pe.Color = ColorSequence.new(CUMC)
+	pe.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 0.75),
+	})
+	pe.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	pe.Lifetime = NumberRange.new(0.5, 0.9)
+	pe.Speed = NumberRange.new(4, 9)
+	pe.SpreadAngle = Vector2.new(22, 22)
+	pe.Rate = 0
+	pe.Enabled = false
+	pe.Parent = tip
+
+	model.Parent = c
+	playerDick = model
+end
+
+local function cumBurst(power)
+	local c = char()
+	if not c then return end
+	if not playerDick then addDick() end
+	local tip = playerDick and playerDick:FindFirstChild("Tip")
+	local torso = torsoOf(c)
+	if not tip or not torso then return end
+
+	local pe = tip:FindFirstChildOfClass("ParticleEmitter")
+	if pe then
+		pe.Rate = 160 * (power or 1)
+		pe.Enabled = true
+		task.delay(1.4 * (power or 1), function()
+			if pe then
+				pe.Enabled = false
+				pe.Rate = 0
+			end
+		end)
+	end
+
+	for i = 1, 16 do
+		task.spawn(function()
+			local b = fxPart(Enum.PartType.Ball, Vector3.new(0.18, 0.18, 0.18), CUMC, false)
+			b.Transparency = 0.1
+			local start = tip.Position
+			local dir = torso.CFrame.LookVector * (1.2 + math.random() * 2.6)
+			local side = torso.CFrame.RightVector * (math.random(-160, 160) / 100)
+			local land = floorAt(start + dir + side)
+			local target = land + Vector3.new(math.random(-90, 90) / 100, 0.06, math.random(-90, 90) / 100)
+			local t0 = os.clock()
+			while os.clock() - t0 < 0.45 do
+				local k = math.clamp((os.clock() - t0) / 0.45, 0, 1)
+				local pos = start:Lerp(target, k)
+				b.CFrame = CFrame.new(pos + Vector3.new(0, math.sin(k * math.pi) * 0.5, 0))
+				RunService.RenderStepped:Wait()
+			end
+			b.Shape = Enum.PartType.Cylinder
+			b.Size = Vector3.new(0.06, 0.6, 0.6)
+			b.CFrame = CFrame.new(target) * CFrame.Angles(0, 0, math.rad(90))
+			b.Material = Enum.Material.SmoothPlastic
+			task.delay(14, function()
+				if not b.Parent then return end
+				TweenService:Create(b, TweenInfo.new(2), { Transparency = 1 }):Play()
+				task.delay(2.2, function() b:Destroy() end)
+			end)
+		end)
+		task.wait(0.05)
+	end
+end
+
+local function facePlayer()
+	local c, hrp = char()
+	if not hrp then return end
+	posCF = CFrame.lookAt(posCF.Position, Vector3.new(hrp.Position.X, posCF.Position.Y, hrp.Position.Z))
+end
+
+local function faceAway()
+	local c, hrp = char()
+	if not hrp then return end
+	local d = posCF.Position - hrp.Position
+	d = Vector3.new(d.X, 0, d.Z)
+	if d.Magnitude < 0.05 then d = Vector3.new(0, 0, 1) end
+	posCF = CFrame.lookAt(posCF.Position, posCF.Position + d.Unit)
+end
+
+--=====================================================================
+-- RIG
+--=====================================================================
+local function buildRig(spawnCF)
+	local model = Instance.new("Model")
+	model.Name = "GirlDummy"
+
+	local function part(name, size, color, shape)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Shape = shape or Enum.PartType.Block
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = true
+		p.CanCollide = false
+		p.Massless = true
+		p.Parent = model
+		return p
+	end
+
+	local root  = part("HumanoidRootPart", Vector3.new(2, 2, 1), Color3.new(1, 0, 1))
+	root.Transparency = 1
+	local torso = part("Torso", Vector3.new(2, 2, 1), SHIRT)
+	local head  = part("Head", Vector3.new(2, 1, 1), SKIN)
+	head.Position = Vector3.new(0, 1.5, 0)
+	mk("SpecialMesh", { MeshType = Enum.MeshType.Head, Scale = Vector3.new(1.2, 1.2, 1.2) }, head)
+	mk("Decal", { Face = Enum.NormalId.Front, Texture = "rbxasset://textures/face.png" }, head)
+
+	local hair = part("Hair", Vector3.new(2.12, 2.45, 1.4), HAIR)
+	hair.Position = Vector3.new(0, 1.28, 0.32)
+	local lockL = part("LockL", Vector3.new(0.28, 1.6, 0.35), HAIR)
+	lockL.Position = Vector3.new(-0.92, 0.95, 0.35)
+	local lockR = part("LockR", Vector3.new(0.28, 1.6, 0.35), HAIR)
+	lockR.Position = Vector3.new(0.92, 0.95, 0.35)
+
+	local skirt = part("Skirt", Vector3.new(2.34, 0.95, 1.36), SKIRT)
+	skirt.Position = Vector3.new(0, -0.9, 0)
+
+	local gR = part("GluteR", Vector3.new(1.02, 0.98, 0.86), SKIN2, Enum.PartType.Ball)
+	gR.Position = Vector3.new(0.45, -0.78, 0.42)
+	local gL = part("GluteL", Vector3.new(1.02, 0.98, 0.86), SKIN2, Enum.PartType.Ball)
+	gL.Position = Vector3.new(-0.45, -0.78, 0.42)
+	local crease = part("Crease", Vector3.new(0.1, 0.72, 0.1), SKIN2)
+	crease.Position = Vector3.new(0, -0.8, 0.62)
+
+	local bR = part("BreastR", Vector3.new(0.78, 0.72, 0.72), SKIN, Enum.PartType.Ball)
+	bR.Position = Vector3.new(0.42, 0.34, -0.46)
+	bR.Transparency = 1
+	local bL = part("BreastL", Vector3.new(0.78, 0.72, 0.72), SKIN, Enum.PartType.Ball)
+	bL.Position = Vector3.new(-0.42, 0.34, -0.46)
+	bL.Transparency = 1
+	local nR = part("NipR", Vector3.new(0.17, 0.17, 0.17), NIP, Enum.PartType.Ball)
+	nR.Position = Vector3.new(0.42, 0.3, -0.76)
+	nR.Transparency = 1
+	local nL = part("NipL", Vector3.new(0.17, 0.17, 0.17), NIP, Enum.PartType.Ball)
+	nL.Position = Vector3.new(-0.42, 0.3, -0.76)
+	nL.Transparency = 1
+	local pussy = part("Pussy", Vector3.new(0.52, 0.34, 0.3), PUSSY, Enum.PartType.Ball)
+	pussy.Position = Vector3.new(0, -0.98, -0.44)
+	pussy.Transparency = 1
+
+	local rArm = part("Right Arm", Vector3.new(1, 2, 1), SKIN)
+	rArm.Position = Vector3.new(1.5, 0, 0)
+	local lArm = part("Left Arm", Vector3.new(1, 2, 1), SKIN)
+	lArm.Position = Vector3.new(-1.5, 0, 0)
+	local rLeg = part("Right Leg", Vector3.new(1, 2, 1), SKIN)
+	rLeg.Position = Vector3.new(0.5, -2, 0)
+	local lLeg = part("Left Leg", Vector3.new(1, 2, 1), SKIN)
+	lLeg.Position = Vector3.new(-0.5, -2, 0)
+
+	local function joint(name, p0, p1, jx, jy, jz)
+		local m = Instance.new("Motor6D")
+		m.Name = name
+		m.Part0 = p0
+		m.Part1 = p1
+		local j = Vector3.new(jx, jy, jz)
+		m.C0 = CFrame.new(j)
+		m.C1 = CFrame.new(j - (p1.Position - p0.Position))
+		m.Parent = p0
+		return m
+	end
+
+	local mRoot = joint("RootJoint", root, torso, 0, 0, 0)
+	local mNeck = joint("Neck", torso, head, 0, 1, 0)
+	local mRS   = joint("Right Shoulder", torso, rArm, 1, 0.5, 0)
+	local mLS   = joint("Left Shoulder", torso, lArm, -1, 0.5, 0)
+	local mRH   = joint("Right Hip", torso, rLeg, 0.5, -1, 0)
+	local mLH   = joint("Left Hip", torso, lLeg, -0.5, -1, 0)
+
+	for _, pair in ipairs({ { hair, torso }, { lockL, torso }, { lockR, torso }, { skirt, torso },
+		{ gR, torso }, { gL, torso }, { crease, torso }, { bR, torso }, { bL, torso },
+		{ nR, torso }, { nL, torso }, { pussy, torso } }) do
+		mk("WeldConstraint", { Part0 = pair[2], Part1 = pair[1] }, pair[2])
+	end
+
+	local bb = mk("BillboardGui", {
+		Size = UDim2.fromOffset(90, 26), StudsOffset = Vector3.new(0, 1.75, 0), AlwaysOnTop = true,
+	}, head)
+	mk("TextLabel", {
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Girl",
+		Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = PINK, TextStrokeTransparency = 0.4,
+	}, bb)
+
+	rigParts = {
+		torso = torso, head = head, skirt = skirt, gR = gR, gL = gL,
+		breasts = { bR, bL, nR, nL }, pussy = pussy,
+	}
+
+	model.PrimaryPart = root
+	model.Parent = WS
+	model:PivotTo(spawnCF)
+	for _, p in ipairs(model:GetDescendants()) do
+		if p:IsA("BasePart") and p ~= root then p.Anchored = false end
+	end
+
+	joints = {
+		RootJoint = { motor = mRoot, base = mRoot.C0, pivot = CFrame.new(0, -1, 0) },
+		Neck = { motor = mNeck, base = mNeck.C0 },
+		["Right Shoulder"] = { motor = mRS, base = mRS.C0 },
+		["Left Shoulder"] = { motor = mLS, base = mLS.C0 },
+		["Right Hip"] = { motor = mRH, base = mRH.C0 },
+		["Left Hip"] = { motor = mLH, base = mLH.C0 },
+	}
+	cur = {}
+	for k in pairs(joints) do cur[k] = { 0, 0, 0 } end
+	curRoot = CFrame.new()
+	return model
+end
+
+--=====================================================================
+-- RENDER LOOP
+--=====================================================================
+local function startLoop()
+	if conn then conn:Disconnect() end
+	conn = RunService.RenderStepped:Connect(function(dt)
+		if not rig or not rig.Parent then return end
+		local t = os.clock()
+		local eff = action
+		if eff == "idle" and (t - lastMove) < 0.4 then eff = "walk" end
+
+		local T, R = {}, CFrame.new()
+
+		if eff == "idle" then
+			local s, s2 = math.sin(t * 1.4), math.sin(t * 0.8 + 1)
+			T.Neck = { x = s2 * 0.05, y = s2 * 0.13 }
+			T["Right Shoulder"] = { x = s * 0.03, z = -0.06 }
+			T["Left Shoulder"] = { x = -s * 0.03, z = 0.06 }
+			T.RootJoint = { x = 0.012 + s * 0.012 }
+			R = CFrame.new(0, s * 0.02, 0)
+		elseif eff == "walk" then
+			phase += dt * 7.5
+			local s = math.sin(phase)
+			T["Right Hip"] = { x = s * 0.7 }
+			T["Left Hip"] = { x = -s * 0.7 }
+			T["Right Shoulder"] = { x = -s * 0.55, z = -0.05 }
+			T["Left Shoulder"] = { x = s * 0.55, z = 0.05 }
+			T.Neck = { x = 0.06 }
+			R = CFrame.new(0, math.abs(math.sin(phase)) * 0.14 - 0.02, 0)
+		elseif eff == "sit" then
+			R = CFrame.new(0, -1.45, 0.25)
+			T["Right Hip"] = { x = 1.55, z = 0.08 }
+			T["Left Hip"] = { x = 1.55, z = -0.08 }
+			T["Right Shoulder"] = { x = -0.35, z = -0.35 }
+			T["Left Shoulder"] = { x = -0.35, z = 0.35 }
+			T.RootJoint = { x = 0.12 }
+			T.Neck = { x = -0.05 }
+		elseif eff == "spread" then
+			R = CFrame.new(0, -1.5, 0.2)
+			T["Right Hip"] = { x = 1.32, z = 0.78 }
+			T["Left Hip"] = { x = 1.32, z = -0.78 }
+			T["Right Shoulder"] = { x = 0.4, z = -0.62 }
+			T["Left Shoulder"] = { x = 0.4, z = 0.62 }
+			T.RootJoint = { x = 0.26 }
+			T.Neck = { x = 0.12 }
+		elseif eff == "kneel" then
+			R = CFrame.new(0, -1.28, 0)
+			T["Right Hip"] = { x = 1.55, z = 0.1 }
+			T["Left Hip"] = { x = 1.55, z = -0.1 }
+			T["Right Shoulder"] = { x = 0.35, z = -0.12 }
+			T["Left Shoulder"] = { x = 0.35, z = 0.12 }
+			T.RootJoint = { x = 0.06 }
+			T.Neck = { x = -0.1 }
+		elseif eff == "squat" then
+			R = CFrame.new(0, -1.15, 0.1)
+			T["Right Hip"] = { x = 1.5, z = 0.14 }
+			T["Left Hip"] = { x = 1.5, z = -0.14 }
+			T["Right Shoulder"] = { x = 0.55, z = -0.3 }
+			T["Left Shoulder"] = { x = 0.55, z = 0.3 }
+			T.RootJoint = { x = -0.28, z = strain and math.sin(t * 20) * 0.07 or 0 }
+			T.Neck = { x = 0.25 }
+		elseif eff == "eat" then
+			R = CFrame.new(0, -0.95, 0.15)
+			T["Right Hip"] = { x = 1.3, z = 0.14 }
+			T["Left Hip"] = { x = 1.3, z = -0.14 }
+			T["Right Shoulder"] = { x = 0.8, z = -0.22 }
+			T["Left Shoulder"] = { x = 0.8, z = 0.22 }
+			T.RootJoint = { x = -0.62 }
+			T.Neck = { x = 0.55 + math.sin(t * 15) * 0.16 }
+		elseif eff == "lick" then
+			R = CFrame.new(0, -0.34, 0.8)
+			T.RootJoint = { x = -1.55, z = math.sin(t * 5) * 0.08 }
+			T["Right Hip"] = { x = -0.16, z = 0.05 }
+			T["Left Hip"] = { x = -0.16, z = -0.05 }
+			T["Right Shoulder"] = { x = 1.36, z = -0.18 }
+			T["Left Shoulder"] = { x = 1.36, z = 0.18 }
+			T.Neck = { x = 1.15, y = math.sin(t * 2) * 0.08 }
+		elseif eff == "ass" then
+			R = CFrame.new(0, -0.32, 0.78)
+			T.RootJoint = { x = -1.5, z = math.sin(t * 3.6) * 0.16 }
+			T["Right Hip"] = { x = -0.14, z = 0.05 }
+			T["Left Hip"] = { x = -0.14, z = -0.05 }
+			T["Right Shoulder"] = { x = 1.34, z = -0.16 }
+			T["Left Shoulder"] = { x = 1.34, z = 0.16 }
+			T.Neck = { x = 1.12, y = math.sin(t * 1.6) * 0.12 }
+		elseif eff == "sex" then
+			phase += dt * 5.2
+			local s = math.sin(phase)
+			R = CFrame.new(0, -0.34 + math.abs(s) * 0.05, 0.75 + s * 0.22)
+			T.RootJoint = { x = -1.42 + s * 0.1, z = s * 0.06 }
+			T["Right Hip"] = { x = -0.1 - s * 0.16, z = 0.06 }
+			T["Left Hip"] = { x = -0.1 - s * 0.16, z = -0.06 }
+			T["Right Shoulder"] = { x = 1.3, z = -0.2 }
+			T["Left Shoulder"] = { x = 1.3, z = 0.2 }
+			T.Neck = { x = 1.05 }
+		elseif eff == "anal" then
+			phase += dt * 3.6
+			local s = math.sin(phase)
+			R = CFrame.new(0, -0.46 + math.abs(s) * 0.04, 0.8 + s * 0.18)
+			T.RootJoint = { x = -1.58 + s * 0.08, z = s * 0.05 }
+			T["Right Hip"] = { x = 0.05 - s * 0.1, z = 0.14 }
+			T["Left Hip"] = { x = 0.05 - s * 0.1, z = -0.14 }
+			T["Right Shoulder"] = { x = 1.4, z = -0.28 }
+			T["Left Shoulder"] = { x = 1.4, z = 0.28 }
+			T.Neck = { x = 1.2 }
+		elseif eff == "ride" then
+			phase += dt * 5.6
+			local s = math.sin(phase)
+			R = CFrame.new(0, -1.0 + math.abs(s) * 0.3, 0.05)
+			T.RootJoint = { x = -0.1 + s * 0.1 }
+			T["Right Hip"] = { x = 1.45, z = 0.42 }
+			T["Left Hip"] = { x = 1.45, z = -0.42 }
+			T["Right Shoulder"] = { x = 0.5, z = -0.5 }
+			T["Left Shoulder"] = { x = 0.5, z = 0.5 }
+			T.Neck = { x = 0.2 }
+		elseif eff == "bj" then
+			phase += dt * 6.5
+			local s = math.sin(phase)
+			R = CFrame.new(0, -1.3, 0)
+			T["Right Hip"] = { x = 1.55, z = 0.1 }
+			T["Left Hip"] = { x = 1.55, z = -0.1 }
+			T["Right Shoulder"] = { x = 1.1, z = -0.16 }
+			T["Left Shoulder"] = { x = 1.1, z = 0.16 }
+			T.RootJoint = { x = -0.62 + s * 0.2 }
+			T.Neck = { x = 0.45 + s * 0.22 }
+		elseif eff == "hj" then
+			phase += dt * 9
+			local s = math.sin(phase)
+			T["Right Shoulder"] = { x = 1.25 + s * 0.35, z = -0.32 }
+			T["Left Shoulder"] = { x = 0.2, z = 0.08 }
+			T.Neck = { x = 0.5 }
+			T.RootJoint = { x = -0.16 }
+		elseif eff == "titfuck" then
+			phase += dt * 4.4
+			local s = math.sin(phase)
+			R = CFrame.new(0, -1.3, 0)
+			T["Right Hip"] = { x = 1.55, z = 0.12 }
+			T["Left Hip"] = { x = 1.55, z = -0.12 }
+			T["Right Shoulder"] = { x = 1.2, z = 0.55 }
+			T["Left Shoulder"] = { x = 1.2, z = -0.55 }
+			T.RootJoint = { x = -0.45 + s * 0.1 }
+			T.Neck = { x = 0.3 }
+		elseif eff == "kiss" then
+			T.RootJoint = { x = -0.18 }
+			T.Neck = { x = 0.28, z = math.sin(t * 2) * 0.08 }
+			T["Right Shoulder"] = { x = 1.2, z = 0.15 }
+			T["Left Shoulder"] = { x = 1.2, z = -0.15 }
+		elseif eff == "hug" then
+			T["Right Shoulder"] = { x = 1.5, z = 0.55 }
+			T["Left Shoulder"] = { x = 1.5, z = -0.55 }
+			T.Neck = { x = 0.15 }
+			R = CFrame.new(0, 0, -0.1)
+		elseif eff == "wave" then
+			T["Right Shoulder"] = { x = -0.15, z = -2.35 + math.sin(t * 12) * 0.35 }
+			T["Left Shoulder"] = { z = 0.08 }
+			T.Neck = { x = 0.05, y = 0.15 }
+			T.RootJoint = { z = 0.05 }
+		elseif eff == "dance" then
+			local s, s2 = math.sin(t * 5), math.sin(t * 2.5)
+			T.RootJoint = { x = 0.04, z = s * 0.16 }
+			T["Right Shoulder"] = { x = s2 * 0.4, z = -0.9 + s * 0.7 }
+			T["Left Shoulder"] = { x = -s2 * 0.4, z = 0.9 - s * 0.7 }
+			T["Right Hip"] = { x = s * 0.25, z = 0.1 }
+			T["Left Hip"] = { x = -s * 0.25, z = -0.1 }
+			T.Neck = { y = s * 0.25 }
+			R = CFrame.new(0, math.abs(s) * 0.1, 0)
+		elseif eff == "twerk" then
+			phase += dt * 9
+			local s = math.sin(phase)
+			R = CFrame.new(0, -0.55 + math.abs(s) * 0.12, 0.35)
+			T.RootJoint = { x = -0.55 + s * 0.18 }
+			T["Right Hip"] = { x = 0.75 + s * 0.3 }
+			T["Left Hip"] = { x = 0.75 - s * 0.3 }
+			T["Right Shoulder"] = { x = 0.9, z = -0.2 }
+			T["Left Shoulder"] = { x = 0.9, z = 0.2 }
+			T.Neck = { x = 0.6 }
+		elseif eff == "jump" then
+			phase += dt
+			local p = math.clamp(phase / 0.55, 0, 1)
+			R = CFrame.new(0, math.sin(p * math.pi) * 2.2, 0)
+			T["Right Hip"] = { x = 0.5 * (1 - p) }
+			T["Left Hip"] = { x = 0.5 * (1 - p) }
+			T["Right Shoulder"] = { x = -0.4, z = -1.6 }
+			T["Left Shoulder"] = { x = -0.4, z = 1.6 }
+			T.Neck = { x = 0.2 }
+		end
+
+		local a = math.clamp(dt * 12, 0, 1)
+		for k, j in pairs(joints) do
+			local c = cur[k]
+			local tgt = T[k]
+			if tgt then
+				c[1] += ((tgt.x or 0) - c[1]) * a
+				c[2] += ((tgt.y or 0) - c[2]) * a
+				c[3] += ((tgt.z or 0) - c[3]) * a
+			else
+				c[1] -= c[1] * a
+				c[2] -= c[2] * a
+				c[3] -= c[3] * a
+			end
+			local piv = j.pivot or CFrame.new()
+			j.motor.C0 = j.base * piv * CFrame.Angles(c[1], c[2], c[3]) * piv:Inverse()
+		end
+
+		local lift = (eff == "ass" or eff == "twerk" or eff == "sex"
+			or eff == "anal" or eff == "lick") and 1 or 0
+		skirtAmt += (lift - skirtAmt) * a
+		rigParts.skirt.Size = Vector3.new(2.34 - 0.34 * skirtAmt, 0.95 - 0.6 * skirtAmt, 1.36 - 0.26 * skirtAmt)
+		rigParts.skirt.Position = rigParts.torso.Position
+			+ rigParts.torso.CFrame:VectorToWorldSpace(Vector3.new(0, -0.9 + 0.18 * skirtAmt, 0))
+
+		gluteAmt += (lift - gluteAmt) * a
+		local jig = 1 + math.sin(t * (eff == "twerk" and 16 or 8)) * 0.055 * gluteAmt
+		rigParts.gR.Size = Vector3.new(1.02, 0.98, 0.86) * jig
+		rigParts.gL.Size = Vector3.new(1.02, 0.98, 0.86) * jig
+
+		local bl = (eff == "ride" or eff == "sex" or eff == "titfuck" or eff == "bounce") and 1 or 0
+		breastAmt += (bl - breastAmt) * a
+		local bj = 1 + math.sin(t * (eff == "ride" and 13 or 7)) * 0.07 * breastAmt
+		for _, bp in ipairs(rigParts.breasts) do
+			bp.Size = Vector3.new(0.78, 0.72, 0.72) * bj
+		end
+
+		curRoot = curRoot:Lerp(R, a)
+		rig.HumanoidRootPart.CFrame = posCF * curRoot
+	end)
+end
+
+--=====================================================================
+-- NUDITY
+--=====================================================================
+local function stripGirl()
+	if not rig or naked then return end
+	naked = true
+	rigParts.skirt.Transparency = 1
+	rigParts.torso.Color = SKIN
+	for _, p in ipairs(rigParts.breasts) do p.Transparency = 0 end
+	rigParts.pussy.Transparency = 0
+end
+
+local function dressGirl()
+	if not rig or not naked then return end
+	naked = false
+	rigParts.skirt.Transparency = 0
+	rigParts.torso.Color = SHIRT
+	for _, p in ipairs(rigParts.breasts) do p.Transparency = 1 end
+	rigParts.pussy.Transparency = 1
+end
+
+--=====================================================================
+-- PROPS
+--=====================================================================
+local function buildPoopModel()
+	local m = Instance.new("Model")
+	m.Name = "Poop"
+	local segs = {
+		{ 0.86, 0.17, 0.00, 0.00, POOP1 },
+		{ 0.70, 0.36, 0.10, 0.05, POOP1 },
+		{ 0.54, 0.52, -0.07, 0.03, POOP2 },
+		{ 0.38, 0.65, 0.06, -0.04, POOP2 },
+		{ 0.22, 0.73, 0.00, 0.02, POOP2 },
+	}
+	for i, s in ipairs(segs) do
+		local p = Instance.new("Part")
+		p.Name = "Seg" .. i
+		p.Shape = Enum.PartType.Ball
+		p.Size = Vector3.new(s[1], s[1] * 0.82, s[1])
+		p.Color = s[5]
+		p.Material = Enum.Material.Sand
+		p.Anchored = true
+		p.CanCollide = false
+		p.Massless = true
+		p.Position = Vector3.new(s[3], s[2], s[4])
+		p.Parent = m
+		if i == 1 then m.PrimaryPart = p end
+	end
+	for i = 1, 4 do
+		local c = Instance.new("Part")
+		c.Name = "Corn" .. i
+		c.Shape = Enum.PartType.Ball
+		c.Size = Vector3.new(0.1, 0.09, 0.1)
+		c.Color = CORN
+		c.Material = Enum.Material.SmoothPlastic
+		c.Anchored = true
+		c.CanCollide = false
+		c.Position = Vector3.new(math.random(-32, 32) / 100, math.random(15, 70) / 100, 0.34)
+		c.Parent = m
+	end
+	m.Parent = fxFolder
+	return m
+end
+
+local function stickPoop(m)
+	local torso = rigParts.torso
+	if not torso then return end
+	m:PivotTo(torso.CFrame * CFrame.new(0, -0.95, 0.72))
+	for _, p in ipairs(m:GetDescendants()) do
+		if p:IsA("BasePart") then
+			mk("WeldConstraint", { Part0 = torso, Part1 = p }, torso)
+		end
+	end
+	stuckPoop = m
+	setStatus("Poop is stuck in her ass. Walk to her and press Lick Ass.")
+end
+
+local function spawnPoop()
+	local torso = rigParts.torso
+	if not torso then return end
+	local start = (torso.CFrame * CFrame.new(0, -1.2, 0.5)).Position
+	local floor = floorAt(start)
+	local m = buildPoopModel()
+	local land = CFrame.new(floor) * CFrame.Angles(0, math.random() * 6.28, 0)
+	m:PivotTo(CFrame.new(start) * land.Rotation)
+	lastPoop = m
+
+	if math.random() <= 0.45 then
+		task.delay(0.45, function()
+			if m.Parent then
+				m:PivotTo(CFrame.new(start) * CFrame.Angles(0, math.random() * 6.28, 0))
+				stickPoop(m)
+			end
+		end)
+		return m
+	end
+
+	task.spawn(function()
+		local t0 = os.clock()
+		while true do
+			if not m.Parent then return end
+			local k = math.clamp((os.clock() - t0) / 0.36, 0, 1)
+			local e = k * k
+			m:PivotTo(CFrame.new(start:Lerp(land.Position, e)) * land.Rotation)
+			if k >= 1 then break end
+			RunService.RenderStepped:Wait()
+		end
+		for _, p in ipairs(m:GetDescendants()) do
+			if p:IsA("BasePart") then
+				TweenService:Create(p, TweenInfo.new(0.13), { Size = p.Size * Vector3.new(1.09, 0.8, 1.09) }):Play()
+			end
+		end
+		stink(m.PrimaryPart, STINK)
+	end)
+	return m
+end
+
+local function spawnPee(oy, oz)
+	local torso = rigParts.torso
+	if not torso then return end
+	local origin = (torso.CFrame * CFrame.new(0, oy or -1.05, oz or -0.3)).Position
+	local floorPos = floorAt(origin)
+
+	for i = 1, 22 do
+		task.spawn(function()
+			local d = fxPart(Enum.PartType.Ball, Vector3.new(0.16, 0.16, 0.16), PEEC, true)
+			local s = origin + Vector3.new(math.random(-10, 10) / 100, 0, math.random(-10, 10) / 100)
+			local e = floorPos + Vector3.new(math.random(-50, 50) / 100, 0.1, math.random(-50, 50) / 100)
+			for k = 1, 10 do
+				if not d.Parent then break end
+				local f = k / 10
+				d.CFrame = CFrame.new(s:Lerp(e, f) + Vector3.new(0, math.sin(f * math.pi) * 0.12, 0))
+				task.wait(0.02)
+			end
+			d:Destroy()
+		end)
+		task.wait(0.065)
+	end
+
+	local puddle = fxPart(Enum.PartType.Cylinder, Vector3.new(0.1, 0.2, 0.2), PEEC, true)
+	puddle.Transparency = 0.32
+	puddle.CFrame = CFrame.new(floorPos + Vector3.new(0, 0.06, -0.7)) * CFrame.Angles(0, 0, math.rad(90))
+	TweenService:Create(puddle, TweenInfo.new(1.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(0.1, 4.0, 4.0) }):Play()
+	task.delay(0.8, function()
+		if puddle.Parent then stink(puddle, Color3.fromRGB(215, 225, 130)) end
+	end)
+	task.delay(20, function()
+		if not puddle.Parent then return end
+		TweenService:Create(puddle, TweenInfo.new(2.2), { Transparency = 1 }):Play()
+		task.delay(2.4, function() puddle:Destroy() end)
+	end)
+	return puddle
+end
+
+--=====================================================================
+-- ACTIONS
+--=====================================================================
+local function setPersist(name)
+	token += 1
+	action = name
+	phase = 0
+	strain = false
+end
+
+local function run(name, seconds)
+	if not rig then return end
+	token += 1
+	local my = token
+	action = name
+	phase = 0
+	task.spawn(function()
+		task.wait(seconds)
+		if token == my then action = "idle" end
+	end)
+end
+
+local function step(dir, dist)
+	if not rig then return end
+	posCF = posCF + dir * wallClamp(dir, dist)
+	lastMove = os.clock()
+end
+
+local function arrowStep(name)
+	if not rig then return end
+	local fwd = -posCF.LookVector
+	local right = posCF.RightVector
+	if name == "up" then
+		posCF = posCF + Vector3.new(0, 0.6, 0)
+		lastMove = os.clock()
+	elseif name == "down" then
+		posCF = posCF - Vector3.new(0, 0.6, 0)
+		lastMove = os.clock()
+	elseif name == "left" then
+		step(Vector3.new(-right.X, 0, -right.Z).Unit, 0.7)
+	elseif name == "right" then
+		step(Vector3.new(right.X, 0, right.Z).Unit, 0.7)
+	elseif name == "fwd" then
+		step(Vector3.new(fwd.X, 0, fwd.Z).Unit, 0.7)
+	end
+end
+
+local function comeHere()
+	if not rig then return end
+	local c, hrp = char()
+	if not hrp then return end
+	local from = hrp.Position
+	local target = from + hrp.CFrame.LookVector * 3.6
+	target = Vector3.new(target.X, floorAt(target).Y, target.Z)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList()
+	local hit = WS:Raycast(from, target - from, rp)
+	if hit then
+		local dir = (target - from).Unit
+		target = hit.Position - dir * 1.3
+		target = Vector3.new(target.X, floorAt(target).Y, target.Z)
+	end
+	posCF = CFrame.lookAt(target, Vector3.new(from.X, target.Y, from.Z))
+end
+
+local function dropToFloor()
+	if not rig then return end
+	local y = floorAt(posCF.Position).Y
+	posCF = posCF - Vector3.new(0, posCF.Position.Y - y, 0)
+end
+
+local function walkTo(target, faceTarget)
+	if not rig then return end
+	local my = token
+	local start = posCF.Position
+	local dur = math.clamp((target - start).Magnitude / 6, 0.3, 2.4)
+	local t0 = os.clock()
+	action = "walk"
+	while true do
+		if token ~= my or not rig then return end
+		local k = math.clamp((os.clock() - t0) / dur, 0, 1)
+		local p = start:Lerp(target, k)
+		posCF = CFrame.lookAt(p, Vector3.new(faceTarget.X, p.Y, faceTarget.Z))
+		if k >= 1 then break end
+		RunService.RenderStepped:Wait()
+	end
+end
+
+local function eatPoop()
+	if not rig or not lastPoop or not lastPoop.Parent then return end
+	token += 1
+	local my = token
+	local poop = lastPoop
+	local pp = poop:GetPivot().Position
+	local dir = posCF.Position - pp
+	dir = Vector3.new(dir.X, 0, dir.Z)
+	if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, 1) end
+	local stand = pp + dir.Unit * 1.4
+	stand = Vector3.new(stand.X, floorAt(stand).Y, stand.Z)
+
+	task.spawn(function()
+		walkTo(stand, pp)
+		if token ~= my then return end
+		action, phase = "eat", 0
+		for _ = 1, 3 do
+			if token ~= my or not poop.Parent then return end
+			task.wait(0.32)
+		end
+		local headPos = rigParts.head.Position
+		local parts = {}
+		for _, p in ipairs(poop:GetDescendants()) do
+			if p:IsA("BasePart") then
+				table.insert(parts, { part = p, from = p.CFrame, size = p.Size })
+			end
+		end
+		local t1 = os.clock()
+		while os.clock() - t1 < 0.5 do
+			local k = math.clamp((os.clock() - t1) / 0.5, 0, 1)
+			for _, d in ipairs(parts) do
+				if d.part.Parent then
+					d.part.CFrame = d.from:Lerp(CFrame.new(headPos), k)
+					d.part.Size = d.size * (1 - k * 0.85)
+				end
+			end
+			RunService.RenderStepped:Wait()
+		end
+		poop:Destroy()
+		lastPoop = nil
+		task.wait(0.3)
+		if token == my then action = "idle" end
+	end)
+end
+
+local function lickAss()
+	if not rig then return end
+	if not stuckPoop or not stuckPoop.Parent then
+		setStatus("Nothing stuck. Make her poop first.")
+		return
+	end
+	local c, hrp, hum = char()
+	if not hrp then return end
+	if (hrp.Position - posCF.Position).Magnitude > 8 then
+		setStatus("Too far away. Walk to her first.")
+		return
+	end
+
+	token += 1
+	local my = token
+	local poop = stuckPoop
+	stuckPoop = nil
+	setStatus("")
+
+	stripGirl()
+	facePlayer()
+	action, phase = "lick", 0
+
+	-- place the player behind her butt
+	playerFreeze(true)
+	local buttPos = posCF.Position + posCF.LookVector * 1.35
+	local behind = CFrame.new(buttPos + Vector3.new(0, 2.0, 0), posCF.Position + Vector3.new(0, 1.1, 0))
+	behind = behind * CFrame.Angles(math.rad(38), 0, 0)
+	TweenService:Create(hrp, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ CFrame = behind }):Play()
+
+	task.spawn(function()
+		task.wait(0.9)
+		if token ~= my or not rig then return end
+		local headPos = rigParts.head.Position
+		local parts = {}
+		for _, p in ipairs(poop:GetDescendants()) do
+			if p:IsA("BasePart") then
+				table.insert(parts, { part = p, from = p.CFrame, size = p.Size })
+			end
+		end
+		local t1 = os.clock()
+		while os.clock() - t1 < 0.55 do
+			if token ~= my then return end
+			local k = math.clamp((os.clock() - t1) / 0.55, 0, 1)
+			local mouth = hrp.CFrame * CFrame.new(0, 0.9, -0.6)
+			for _, d in ipairs(parts) do
+				if d.part.Parent then
+					d.part.CFrame = d.from:Lerp(mouth, k)
+					d.part.Size = d.size * (1 - k * 0.9)
+				end
+			end
+			RunService.RenderStepped:Wait()
+		end
+		poop:Destroy()
+		lastPoop = nil
+
+		-- first time: strip the player and give him a dick
+		if not playerNaked then
+			stripPlayer()
+			addDick()
+		end
+
+		lickCount += 1
+		if lickCount >= 3 then
+			lickCount = 0
+			setStatus("Three licks! He cums everywhere.")
+			task.wait(0.25)
+			cumBurst(1.2)
+		else
+			setStatus("Lick " .. lickCount .. "/3")
+		end
+
+		task.wait(0.5)
+		if token ~= my then return end
+		playerFreeze(false)
+		action = "idle"
+	end)
+end
+
+local function seePee()
+	if not rig then return end
+	token += 1
+	local my = token
+	stripGirl()
+	facePlayer()
+	action, phase = "spread", 0
+	task.spawn(function()
+		task.wait(1.0)
+		if token ~= my or not rig then return end
+		spawnPee(-1.15, -0.35)
+		task.wait(2.2)
+		if token == my then action = "sit" end
+	end)
+end
+
+local function stopAll()
+	token += 1
+	action = "idle"
+	phase = 0
+	strain = false
+	playerFreeze(false)
+end
+
+--=====================================================================
+-- POSITIONS (sex)
+--=====================================================================
+local function placePlayerBehind(dist, yOff, lean)
+	local c, hrp = char()
+	if not hrp then return end
+	playerFreeze(true)
+	local p = posCF.Position + posCF.LookVector * dist
+	local cf = CFrame.lookAt(p + Vector3.new(0, yOff, 0), posCF.Position + Vector3.new(0, yOff - 0.6, 0))
+		* CFrame.Angles(math.rad(lean), 0, 0)
+	basePlayerCF = cf
+	hrp.CFrame = cf
+end
+
+local function placePlayerFront(dist, yOff, lean)
+	local c, hrp = char()
+	if not hrp then return end
+	playerFreeze(true)
+	local p = posCF.Position - posCF.LookVector * dist
+	local cf = CFrame.lookAt(p + Vector3.new(0, yOff, 0), posCF.Position + Vector3.new(0, yOff + 0.4, 0))
+		* CFrame.Angles(math.rad(lean), 0, 0)
+	basePlayerCF = cf
+	hrp.CFrame = cf
+end
+
+local function thrustWith(cf, amp, speed, lean)
+	local c, hrp = char()
+	if not hrp then return end
+	local my = token
+	task.spawn(function()
+		while token == my and rig do
+			local s = math.sin(os.clock() * speed)
+			hrp.CFrame = cf * CFrame.new(0, 0, s * amp) * CFrame.Angles(math.rad(lean), 0, 0)
+			RunService.RenderStepped:Wait()
+		end
+	end)
+end
+
+local function sexAction(kind)
+	if not rig then return end
+	token += 1
+	local my = token
+	stripGirl()
+	stripPlayer()
+	addDick()
+
+	if kind == "sex" or kind == "anal" then
+		faceAway()
+		action, phase = kind, 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerBehind(1.5, 2.1, 30)
+			thrustWith(basePlayerCF, 0.24, 5.2, 30)
+		end)
+		setStatus(kind == "anal" and "Anal" or "Sex")
+	elseif kind == "ride" then
+		facePlayer()
+		action, phase = "ride", 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerBehind(0.35, 1.5, -12)
+			thrustWith(basePlayerCF, 0.14, 5.6, -12)
+		end)
+		setStatus("Riding")
+	elseif kind == "bj" then
+		facePlayer()
+		action, phase = "bj", 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerFront(1.7, 3.0, 0)
+		end)
+		setStatus("Blowjob")
+	elseif kind == "hj" then
+		facePlayer()
+		action, phase = "hj", 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerFront(1.6, 3.0, 0)
+		end)
+		setStatus("Handjob")
+	elseif kind == "titfuck" then
+		facePlayer()
+		action, phase = "titfuck", 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerFront(1.6, 3.2, 12)
+			thrustWith(basePlayerCF, 0.1, 4.4, 12)
+		end)
+		setStatus("Titfuck")
+	elseif kind == "kiss" then
+		facePlayer()
+		action = "kiss"
+		task.spawn(function()
+			task.wait(0.3)
+			if token ~= my then return end
+			placePlayerFront(1.6, 2.9, 0)
+		end)
+		setStatus("Kissing")
+	elseif kind == "hug" then
+		facePlayer()
+		action = "hug"
+		task.spawn(function()
+			task.wait(0.3)
+			if token ~= my then return end
+			placePlayerFront(1.7, 3.0, 0)
+		end)
+		setStatus("Hugging")
+	end
+end
+
+--=====================================================================
+-- SPAWN / REMOVE
+--=====================================================================
+local function removeGirl()
+	if rig then rig:Destroy() end
+	rig, joints, lastPoop, stuckPoop = nil, nil, nil, nil
+	rigParts = {}
+	if conn then conn:Disconnect(); conn = nil end
+	if fxFolder then fxFolder:Destroy(); fxFolder = nil end
+	action = "idle"
+	pad.Visible = false
+	setStatus("")
+end
+
+local function spawnGirl()
+	if rig then removeGirl() end
+	fxFolder = Instance.new("Folder")
+	fxFolder.Name = "GirlGameFX"
+	fxFolder.Parent = WS
+
+	local c, hrp = char()
+	local originCF = hrp and hrp.CFrame or CAM.CFrame
+	local from = originCF.Position
+	local pos = from + originCF.LookVector * 4.5
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList()
+	local hit = WS:Raycast(from, pos - from, rp)
+	if hit then
+		pos = hit.Position - (pos - from).Unit * 1.35
+	end
+	pos = Vector3.new(pos.X, floorAt(pos).Y, pos.Z)
+
+	naked = false
+	lickCount = 0
+	posCF = CFrame.lookAt(pos, Vector3.new(from.X, pos.Y, from.Z))
+	rig = buildRig(posCF)
+	action = "idle"
+	startLoop()
+end
+
+--=====================================================================
+-- TAP THE GIRL
+--=====================================================================
+UIS.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.UserInputType ~= Enum.UserInputType.Touch
+		and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+	if not rig then return end
+	local ray = CAM:ViewportPointToRay(input.Position.X, input.Position.Y)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = { LP.Character }
+	local hit = WS:Raycast(ray.Origin, ray.Direction * 600, rp)
+	if hit and hit.Instance and hit.Instance:IsDescendantOf(rig) then
+		pad.Visible = not pad.Visible
+	end
+end)
+
+LP.CharacterAdded:Connect(function()
+	playerNaked, playerDick, playerSaved, basePlayerCF = false, nil, nil, nil
+end)
+
+--=====================================================================
+-- BUTTONS
+--=====================================================================
+local function bindHold(btn, fn)
+	local held = false
+	btn.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			held = true
+			fn()
+			task.spawn(function()
+				task.wait(0.22)
+				while held and rig do
+					fn()
+					task.wait(0.055)
+				end
+			end)
+		end
+	end)
+	btn.InputEnded:Connect(function() held = false end)
+	btn.MouseLeave:Connect(function() held = false end)
+end
+
+bindHold(btnUp, function() arrowStep("up") end)
+bindHold(btnDown, function() arrowStep("down") end)
+bindHold(btnLeft, function() arrowStep("left") end)
+bindHold(btnRight, function() arrowStep("right") end)
+
+local actions = {
+	{ "Idle", function() stopAll() end },
+	{ "Come Here", function() comeHere() end },
+	{ "Walk", function() setPersist("walk") end },
+	{ "Sit", function() setPersist("sit") end },
+	{ "Spread", function() setPersist("spread") end },
+	{ "Drop", function() dropToFloor() end },
+	{ "Strip", function() stripGirl() end },
+	{ "Dress", function() dressGirl() end },
+	{ "Poop", function()
+		if not rig then return end
+		token += 1
+		local my = token
+		action, phase, strain = "squat", 0, true
+		task.spawn(function()
+			task.wait(0.9)
+			if token ~= my then return end
+			spawnPoop()
+			task.wait(0.6)
+			strain = false
+			task.wait(0.5)
+			if token == my then action = "idle" end
+		end)
+	end },
+	{ "Pee", function()
+		if not rig then return end
+		token += 1
+		local my = token
+		action, phase = "squat", 0
+		task.spawn(function()
+			task.wait(0.7)
+			if token ~= my then return end
+			spawnPee()
+			task.wait(1.5)
+			if token == my then
+				action = "idle"
+				if not naked then
+					task.wait(1.2)
+					if token == my then seePee() end
+				end
+			end
+		end)
+	end },
+	{ "Eat Poop", function() eatPoop() end },
+	{ "Lick Ass", function() lickAss() end },
+	{ "Show Ass", function() run("ass", 3.4) end },
+	{ "Kneel", function() setPersist("kneel") end },
+	{ "Wave", function() run("wave", 2.6) end },
+	{ "Dance", function() setPersist("dance") end },
+	{ "Twerk", function() setPersist("twerk") end },
+	{ "Jump", function() run("jump", 0.7) end },
+	{ "Sex", function() sexAction("sex") end },
+	{ "Anal", function() sexAction("anal") end },
+	{ "Ride", function() sexAction("ride") end },
+	{ "Blowjob", function() sexAction("bj") end },
+	{ "Handjob", function() sexAction("hj") end },
+	{ "Titfuck", function() sexAction("titfuck") end },
+	{ "Kiss", function() sexAction("kiss") end },
+	{ "Hug", function() sexAction("hug") end },
+	{ "Cum", function() cumBurst(1) end },
+	{ "Move Pad", function() pad.Visible = not pad.Visible end },
+	{ "Stop", function() stopAll() end },
+	{ "Remove", function() removeGirl() end },
+}
+
+for i, item in ipairs(actions) do
+	local b = mk("TextButton", {
+		LayoutOrder = i, BackgroundColor3 = BTN, Text = item[1],
+		Font = Enum.Font.GothamSemibold, TextSize = 12, TextColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0, AutoButtonColor = true,
+	}, body)
+	mk("UICorner", { CornerRadius = UDim.new(0, 9) }, b)
+	b.MouseButton1Click:Connect(item[2])
+end
+
+closeBtn.MouseButton1Click:Connect(function() panel.Visible = false end)
+
+--=====================================================================
+-- PART 2 HOOKS: more positions, orgasm meter, pregnancy, sound cues,
+-- cum cleanup, camera lock, group scenes.
+--=====================================================================
+--=====================================================================
+--  GIRL GAME  v3  --  PART 1 / 2
+--  Delta / mobile executor. Replaces every older version.
+--  Moveable girl button, stuck-poop + lick-ass chain, player strip +
+--  dick + cum counter, pee-sight auto-strip, sex positions.
+--=====================================================================
+
+local Players      = game:GetService("Players")
+local RunService   = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UIS          = game:GetService("UserInputService")
+local WS           = game:GetService("Workspace")
+local CAM          = WS.CurrentCamera
+
+local LP = Players.LocalPlayer
+
+local function uiParent()
+	local ok, h = pcall(function() return gethui() end)
+	if ok and h then return h end
+	return LP:WaitForChild("PlayerGui")
+end
+local PARENT = uiParent()
+
+--=====================================================================
+-- WIPE OLD
+--=====================================================================
+for _, n in ipairs({ "GirlDummyUI", "GirlDummyUI2", "GirlGameUI" }) do
+	local o = PARENT:FindFirstChild(n)
+	if o then o:Destroy() end
+end
+for _, n in ipairs({ "GirlDummy", "GirlDummyFX", "GirlGameFX" }) do
+	local o = WS:FindFirstChild(n)
+	if o then o:Destroy() end
+end
+
+local function mk(cls, props, parent)
+	local o = Instance.new(cls)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
+--=====================================================================
+-- PALETTE / STATE
+--=====================================================================
+local SKIN   = Color3.fromRGB(255, 214, 170)
+local SKIN2  = Color3.fromRGB(238, 186, 142)
+local NIP    = Color3.fromRGB(232, 150, 155)
+local PUSSY  = Color3.fromRGB(226, 138, 150)
+local HAIR   = Color3.fromRGB(74, 44, 28)
+local SHIRT  = Color3.fromRGB(255, 120, 168)
+local SKIRT  = Color3.fromRGB(126, 96, 208)
+local POOP1  = Color3.fromRGB(96, 62, 34)
+local POOP2  = Color3.fromRGB(140, 96, 54)
+local CORN   = Color3.fromRGB(226, 190, 92)
+local PEEC   = Color3.fromRGB(255, 238, 120)
+local CUMC   = Color3.fromRGB(248, 248, 240)
+local STINK  = Color3.fromRGB(150, 220, 130)
+local PINK   = Color3.fromRGB(255, 105, 160)
+local DARK   = Color3.fromRGB(22, 20, 28)
+local MID    = Color3.fromRGB(38, 33, 46)
+local BTN    = Color3.fromRGB(46, 40, 56)
+local BTN2   = Color3.fromRGB(58, 50, 70)
+
+local rig, joints, conn, fxFolder
+local rigParts = {}
+local posCF = CFrame.new()
+local action, phase, token, strain = "idle", 0, 0, false
+local cur, curRoot = {}, CFrame.new()
+local skirtAmt, gluteAmt, breastAmt, lastMove = 0, 0, 0, 0
+local lastPoop, stuckPoop
+local naked, lickCount = false, 0
+local playerNaked, playerDick, playerSaved, basePlayerCF = false, nil, nil, nil
+
+--=====================================================================
+-- UI
+--=====================================================================
+local screen = mk("ScreenGui", {
+	Name = "GirlGameUI", ResetOnSpawn = false, IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 1000,
+}, PARENT)
+
+local toggle = mk("TextButton", {
+	Size = UDim2.fromOffset(88, 46), Position = UDim2.new(0, 16, 1, -94),
+	BackgroundColor3 = PINK, Text = "Girl", TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamBold, TextSize = 18, BorderSizePixel = 0, AutoButtonColor = true,
+}, screen)
+mk("UICorner", { CornerRadius = UDim.new(0, 12) }, toggle)
+mk("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1.5, Transparency = 0.55 }, toggle)
+
+-- moveable girl button
+do
+	local dragging, moved, dragStart, startPos
+	toggle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging, moved = true, false
+			dragStart = i.Position
+			startPos = toggle.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - dragStart
+			if math.abs(d.X) + math.abs(d.Y) > 6 then moved = true end
+			if moved then
+				toggle.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+					startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
+		end
+	end)
+	toggle.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+			if not moved then
+				panel.Visible = not panel.Visible
+				if not rig then spawnGirl() end
+			end
+		end
+	end)
+end
+
+local panel = mk("Frame", {
+	Name = "Panel", Size = UDim2.fromOffset(308, 424), AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = DARK,
+	BorderSizePixel = 0, Visible = false,
+}, screen)
+mk("UICorner", { CornerRadius = UDim.new(0, 14) }, panel)
+mk("UIStroke", { Color = PINK, Thickness = 1.5 }, panel)
+
+local header = mk("Frame", {
+	Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = MID, BorderSizePixel = 0,
+}, panel)
+mk("UICorner", { CornerRadius = UDim.new(0, 14) }, header)
+mk("TextLabel", {
+	Size = UDim2.new(1, -60, 1, 0), Position = UDim2.fromOffset(14, 0),
+	BackgroundTransparency = 1, Text = "GIRL GAME", TextXAlignment = Enum.TextXAlignment.Left,
+	Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = Color3.new(1, 1, 1),
+}, header)
+local closeBtn = mk("TextButton", {
+	Size = UDim2.fromOffset(46, 46), Position = UDim2.new(1, -46, 0, 0),
+	BackgroundTransparency = 1, Text = "X", Font = Enum.Font.GothamBold,
+	TextSize = 16, TextColor3 = Color3.fromRGB(205, 205, 215),
+}, header)
+
+local statusLabel = mk("TextLabel", {
+	Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 50),
+	BackgroundTransparency = 1, Text = "", TextXAlignment = Enum.TextXAlignment.Left,
+	Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = Color3.fromRGB(255, 200, 120),
+	TextWrapped = true,
+}, panel)
+
+local body = mk("ScrollingFrame", {
+	Size = UDim2.new(1, -16, 1, -84), Position = UDim2.fromOffset(8, 76),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+	CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollBarImageColor3 = PINK,
+}, panel)
+mk("UIGridLayout", {
+	CellSize = UDim2.fromOffset(90, 36), CellPadding = UDim2.fromOffset(6, 6),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, body)
+
+local pad = mk("Frame", {
+	Name = "MovePad", Size = UDim2.fromOffset(174, 174), AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -16), BackgroundColor3 = DARK,
+	BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false,
+}, screen)
+mk("UICorner", { CornerRadius = UDim.new(0, 16) }, pad)
+mk("UIStroke", { Color = PINK, Thickness = 1.5, Transparency = 0.25 }, pad)
+
+local function padBtn(text, pos, anchor)
+	local b = mk("TextButton", {
+		Size = UDim2.fromOffset(50, 50), Position = pos, AnchorPoint = anchor,
+		BackgroundColor3 = BTN2, Text = text, Font = Enum.Font.GothamBold,
+		TextSize = 20, TextColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+		AutoButtonColor = true,
+	}, pad)
+	mk("UICorner", { CornerRadius = UDim.new(0, 11) }, b)
+	mk("UIStroke", { Color = PINK, Thickness = 1, Transparency = 0.5 }, b)
+	return b
+end
+
+local btnUp    = padBtn("^", UDim2.new(0.5, 0, 0, 12),  Vector2.new(0.5, 0))
+local btnDown  = padBtn("v", UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1))
+local btnLeft  = padBtn("<", UDim2.new(0, 12, 0.5, 0),  Vector2.new(0, 0.5))
+local btnRight = padBtn(">", UDim2.new(1, -12, 0.5, 0), Vector2.new(1, 0.5))
+mk("TextLabel", {
+	Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0.5, 0, 0.5, 0),
+	AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1,
+	Text = "MOVE", Font = Enum.Font.GothamBold, TextSize = 9,
+	TextColor3 = Color3.fromRGB(150, 145, 160),
+}, pad)
+
+local function setStatus(txt)
+	statusLabel.Text = txt
+end
+
+do
+	local dragging, dragStart, startPos
+	header.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = i.Position
+			startPos = panel.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - dragStart
+			panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+--=====================================================================
+-- BASE HELPERS
+--=====================================================================
+local function ignoreList()
+	local ig = {}
+	if LP.Character then table.insert(ig, LP.Character) end
+	if rig then table.insert(ig, rig) end
+	if fxFolder then table.insert(ig, fxFolder) end
+	return ig
+end
+
+local function floorAt(pos)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList()
+	local hit = WS:Raycast(pos + Vector3.new(0, 1.5, 0), Vector3.new(0, -40, 0), rp)
+	if hit then return hit.Position end
+	return Vector3.new(pos.X, pos.Y - 3, pos.Z)
+end
+
+local function wallClamp(dir, dist)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList()
+	local hit = WS:Raycast(posCF.Position + Vector3.new(0, 0.2, 0), dir * (dist + 1.15), rp)
+	if hit then return math.clamp(hit.Distance - 1.05, 0.05, dist) end
+	return dist
+end
+
+local function fxPart(shape, size, color, neon, mat)
+	local p = Instance.new("Part")
+	p.Shape = shape
+	p.Size = size
+	p.Color = color
+	p.Material = mat or (neon and Enum.Material.Neon or Enum.Material.SmoothPlastic)
+	p.Anchored = true
+	p.CanCollide = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = fxFolder
+	return p
+end
+
+local function stink(anchorPart, col)
+	if not anchorPart or not anchorPart.Parent then return end
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	pe.Color = ColorSequence.new(col)
+	pe.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(0.6, 0.7),
+		NumberSequenceKeypoint.new(1, 1.25),
+	})
+	pe.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	pe.Lifetime = NumberRange.new(1.3, 2.1)
+	pe.Speed = NumberRange.new(0.7, 1.5)
+	pe.SpreadAngle = Vector2.new(28, 28)
+	pe.Rate = 8
+	pe.LightEmission = 0.5
+	pe.Parent = anchorPart
+
+	for i = 1, 10 do
+		task.delay(i * 0.4, function()
+			if not anchorPart.Parent then return end
+			local w = fxPart(Enum.PartType.Ball, Vector3.new(0.22, 0.22, 0.22), col, true)
+			w.Transparency = 0.35
+			local base = anchorPart.Position + Vector3.new(math.random(-20, 20) / 100, 0.3, math.random(-20, 20) / 100)
+			w.CFrame = CFrame.new(base)
+			TweenService:Create(w, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(base + Vector3.new(math.random(-30, 30) / 100, 2.6, math.random(-30, 30) / 100)),
+				Size = Vector3.new(0.75, 0.75, 0.75),
+				Transparency = 1,
+			}):Play()
+			task.delay(1.6, function() w:Destroy() end)
+		end)
+	end
+end
+
+--=====================================================================
+-- PLAYER HELPERS
+--=====================================================================
+local function char()
+	local c = LP.Character
+	if not c then return nil end
+	return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
+end
+
+local function torsoOf(c)
+	return c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("LowerTorso")
+end
+
+local function playerFreeze(on)
+	local c, hrp, hum = char()
+	if not c or not hrp or not hum then return end
+	if on then
+		if playerSaved then return end
+		playerSaved = { cf = hrp.CFrame, ps = hum.PlatformStand }
+		hum.PlatformStand = true
+		hrp.Anchored = true
+	else
+		hrp.Anchored = false
+		if playerSaved then
+			hrp.CFrame = playerSaved.cf
+			hum.PlatformStand = playerSaved.ps
+		else
+			hum.PlatformStand = false
+		end
+		playerSaved = nil
+	end
+end
+
+local function stripPlayer()
+	local c = char()
+	if not c or playerNaked then return end
+	for _, d in ipairs(c:GetDescendants()) do
+		if d:IsA("Accessory") or d:IsA("Shirt") or d:IsA("Pants") then d:Destroy() end
+	end
+	local names = {
+		"Torso", "UpperTorso", "LowerTorso",
+		"Left Arm", "Right Arm", "LeftUpperArm", "RightUpperArm",
+		"LeftLowerArm", "RightLowerArm", "Left Hand", "Right Hand",
+		"Left Leg", "Right Leg", "LeftUpperLeg", "RightUpperLeg",
+		"LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
+	}
+	for _, n in ipairs(names) do
+		local p = c:FindFirstChild(n)
+		if p and p:IsA("BasePart") then p.Color = SKIN end
+	end
+	playerNaked = true
+end
+
+local function addDick()
+	local c = char()
+	if not c or playerDick then return end
+	local torso = torsoOf(c)
+	if not torso then return end
+
+	local model = Instance.new("Model")
+	model.Name = "PlayerDick"
+
+	local function bp(name, size, color, shape)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Shape = shape or Enum.PartType.Block
+		p.Anchored = false
+		p.CanCollide = false
+		p.Massless = true
+		p.Parent = model
+		return p
+	end
+
+	local shaft = bp("Shaft", Vector3.new(0.9, 0.34, 0.34), SKIN, Enum.PartType.Cylinder)
+	shaft.CFrame = torso.CFrame * CFrame.new(0, -0.62, -0.5) * CFrame.Angles(-0.5, math.rad(90), 0)
+
+	local tip = bp("Tip", Vector3.new(0.36, 0.36, 0.36), NIP, Enum.PartType.Ball)
+	tip.CFrame = torso.CFrame * CFrame.new(0, -0.42, -0.92)
+
+	local b1 = bp("Ball1", Vector3.new(0.3, 0.3, 0.3), SKIN2, Enum.PartType.Ball)
+	b1.CFrame = torso.CFrame * CFrame.new(0.17, -0.82, -0.32)
+	local b2 = bp("Ball2", Vector3.new(0.3, 0.3, 0.3), SKIN2, Enum.PartType.Ball)
+	b2.CFrame = torso.CFrame * CFrame.new(-0.17, -0.82, -0.32)
+
+	for _, p in ipairs({ shaft, tip, b1, b2 }) do
+		mk("WeldConstraint", { Part0 = torso, Part1 = p }, torso)
+	end
+
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	pe.Color = ColorSequence.new(CUMC)
+	pe.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 0.75),
+	})
+	pe.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	pe.Lifetime = NumberRange.new(0.5, 0.9)
+	pe.Speed = NumberRange.new(4, 9)
+	pe.SpreadAngle = Vector2.new(22, 22)
+	pe.Rate = 0
+	pe.Enabled = false
+	pe.Parent = tip
+
+	model.Parent = c
+	playerDick = model
+end
+
+local function cumBurst(power)
+	local c = char()
+	if not c then return end
+	if not playerDick then addDick() end
+	local tip = playerDick and playerDick:FindFirstChild("Tip")
+	local torso = torsoOf(c)
+	if not tip or not torso then return end
+
+	local pe = tip:FindFirstChildOfClass("ParticleEmitter")
+	if pe then
+		pe.Rate = 160 * (power or 1)
+		pe.Enabled = true
+		task.delay(1.4 * (power or 1), function()
+			if pe then
+				pe.Enabled = false
+				pe.Rate = 0
+			end
+		end)
+	end
+
+	for i = 1, 16 do
+		task.spawn(function()
+			local b = fxPart(Enum.PartType.Ball, Vector3.new(0.18, 0.18, 0.18), CUMC, false)
+			b.Transparency = 0.1
+			local start = tip.Position
+			local dir = torso.CFrame.LookVector * (1.2 + math.random() * 2.6)
+			local side = torso.CFrame.RightVector * (math.random(-160, 160) / 100)
+			local land = floorAt(start + dir + side)
+			local target = land + Vector3.new(math.random(-90, 90) / 100, 0.06, math.random(-90, 90) / 100)
+			local t0 = os.clock()
+			while os.clock() - t0 < 0.45 do
+				local k = math.clamp((os.clock() - t0) / 0.45, 0, 1)
+				local pos = start:Lerp(target, k)
+				b.CFrame = CFrame.new(pos + Vector3.new(0, math.sin(k * math.pi) * 0.5, 0))
+				RunService.RenderStepped:Wait()
+			end
+			b.Shape = Enum.PartType.Cylinder
+			b.Size = Vector3.new(0.06, 0.6, 0.6)
+			b.CFrame = CFrame.new(target) * CFrame.Angles(0, 0, math.rad(90))
+			b.Material = Enum.Material.SmoothPlastic
+			task.delay(14, function()
+				if not b.Parent then return end
+				TweenService:Create(b, TweenInfo.new(2), { Transparency = 1 }):Play()
+				task.delay(2.2, function() b:Destroy() end)
+			end)
+		end)
+		task.wait(0.05)
+	end
+end
+
+local function facePlayer()
+	local c, hrp = char()
+	if not hrp then return end
+	posCF = CFrame.lookAt(posCF.Position, Vector3.new(hrp.Position.X, posCF.Position.Y, hrp.Position.Z))
+end
+
+local function faceAway()
+	local c, hrp = char()
+	if not hrp then return end
+	local d = posCF.Position - hrp.Position
+	d = Vector3.new(d.X, 0, d.Z)
+	if d.Magnitude < 0.05 then d = Vector3.new(0, 0, 1) end
+	posCF = CFrame.lookAt(posCF.Position, posCF.Position + d.Unit)
+end
+
+--=====================================================================
+-- RIG
+--=====================================================================
+local function buildRig(spawnCF)
+	local model = Instance.new("Model")
+	model.Name = "GirlDummy"
+
+	local function part(name, size, color, shape)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Shape = shape or Enum.PartType.Block
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = true
+		p.CanCollide = false
+		p.Massless = true
+		p.Parent = model
+		return p
+	end
+
+	local root  = part("HumanoidRootPart", Vector3.new(2, 2, 1), Color3.new(1, 0, 1))
+	root.Transparency = 1
+	local torso = part("Torso", Vector3.new(2, 2, 1), SHIRT)
+	local head  = part("Head", Vector3.new(2, 1, 1), SKIN)
+	head.Position = Vector3.new(0, 1.5, 0)
+	mk("SpecialMesh", { MeshType = Enum.MeshType.Head, Scale = Vector3.new(1.2, 1.2, 1.2) }, head)
+	mk("Decal", { Face = Enum.NormalId.Front, Texture = "rbxasset://textures/face.png" }, head)
+
+	local hair = part("Hair", Vector3.new(2.12, 2.45, 1.4), HAIR)
+	hair.Position = Vector3.new(0, 1.28, 0.32)
+	local lockL = part("LockL", Vector3.new(0.28, 1.6, 0.35), HAIR)
+	lockL.Position = Vector3.new(-0.92, 0.95, 0.35)
+	local lockR = part("LockR", Vector3.new(0.28, 1.6, 0.35), HAIR)
+	lockR.Position = Vector3.new(0.92, 0.95, 0.35)
+
+	local skirt = part("Skirt", Vector3.new(2.34, 0.95, 1.36), SKIRT)
+	skirt.Position = Vector3.new(0, -0.9, 0)
+
+	local gR = part("GluteR", Vector3.new(1.02, 0.98, 0.86), SKIN2, Enum.PartType.Ball)
+	gR.Position = Vector3.new(0.45, -0.78, 0.42)
+	local gL = part("GluteL", Vector3.new(1.02, 0.98, 0.86), SKIN2, Enum.PartType.Ball)
+	gL.Position = Vector3.new(-0.45, -0.78, 0.42)
+	local crease = part("Crease", Vector3.new(0.1, 0.72, 0.1), SKIN2)
+	crease.Position = Vector3.new(0, -0.8, 0.62)
+
+	local bR = part("BreastR", Vector3.new(0.78, 0.72, 0.72), SKIN, Enum.PartType.Ball)
+	bR.Position = Vector3.new(0.42, 0.34, -0.46)
+	bR.Transparency = 1
+	local bL = part("BreastL", Vector3.new(0.78, 0.72, 0.72), SKIN, Enum.PartType.Ball)
+	bL.Position = Vector3.new(-0.42, 0.34, -0.46)
+	bL.Transparency = 1
+	local nR = part("NipR", Vector3.new(0.17, 0.17, 0.17), NIP, Enum.PartType.Ball)
+	nR.Position = Vector3.new(0.42, 0.3, -0.76)
+	nR.Transparency = 1
+	local nL = part("NipL", Vector3.new(0.17, 0.17, 0.17), NIP, Enum.PartType.Ball)
+	nL.Position = Vector3.new(-0.42, 0.3, -0.76)
+	nL.Transparency = 1
+	local pussy = part("Pussy", Vector3.new(0.52, 0.34, 0.3), PUSSY, Enum.PartType.Ball)
+	pussy.Position = Vector3.new(0, -0.98, -0.44)
+	pussy.Transparency = 1
+
+	local rArm = part("Right Arm", Vector3.new(1, 2, 1), SKIN)
+	rArm.Position = Vector3.new(1.5, 0, 0)
+	local lArm = part("Left Arm", Vector3.new(1, 2, 1), SKIN)
+	lArm.Position = Vector3.new(-1.5, 0, 0)
+	local rLeg = part("Right Leg", Vector3.new(1, 2, 1), SKIN)
+	rLeg.Position = Vector3.new(0.5, -2, 0)
+	local lLeg = part("Left Leg", Vector3.new(1, 2, 1), SKIN)
+	lLeg.Position = Vector3.new(-0.5, -2, 0)
+
+	local function joint(name, p0, p1, jx, jy, jz)
+		local m = Instance.new("Motor6D")
+		m.Name = name
+		m.Part0 = p0
+		m.Part1 = p1
+		local j = Vector3.new(jx, jy, jz)
+		m.C0 = CFrame.new(j)
+		m.C1 = CFrame.new(j - (p1.Position - p0.Position))
+		m.Parent = p0
+		return m
+	end
+
+	local mRoot = joint("RootJoint", root, torso, 0, 0, 0)
+	local mNeck = joint("Neck", torso, head, 0, 1, 0)
+	local mRS   = joint("Right Shoulder", torso, rArm, 1, 0.5, 0)
+	local mLS   = joint("Left Shoulder", torso, lArm, -1, 0.5, 0)
+	local mRH   = joint("Right Hip", torso, rLeg, 0.5, -1, 0)
+	local mLH   = joint("Left Hip", torso, lLeg, -0.5, -1, 0)
+
+	for _, pair in ipairs({ { hair, torso }, { lockL, torso }, { lockR, torso }, { skirt, torso },
+		{ gR, torso }, { gL, torso }, { crease, torso }, { bR, torso }, { bL, torso },
+		{ nR, torso }, { nL, torso }, { pussy, torso } }) do
+		mk("WeldConstraint", { Part0 = pair[2], Part1 = pair[1] }, pair[2])
+	end
+
+	local bb = mk("BillboardGui", {
+		Size = UDim2.fromOffset(90, 26), StudsOffset = Vector3.new(0, 1.75, 0), AlwaysOnTop = true,
+	}, head)
+	mk("TextLabel", {
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Girl",
+		Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = PINK, TextStrokeTransparency = 0.4,
+	}, bb)
+
+	rigParts = {
+		torso = torso, head = head, skirt = skirt, gR = gR, gL = gL,
+		breasts = { bR, bL, nR, nL }, pussy = pussy,
+	}
+
+	model.PrimaryPart = root
+	model.Parent = WS
+	model:PivotTo(spawnCF)
+	for _, p in ipairs(model:GetDescendants()) do
+		if p:IsA("BasePart") and p ~= root then p.Anchored = false end
+	end
+
+	joints = {
+		RootJoint = { motor = mRoot, base = mRoot.C0, pivot = CFrame.new(0, -1, 0) },
+		Neck = { motor = mNeck, base = mNeck.C0 },
+		["Right Shoulder"] = { motor = mRS, base = mRS.C0 },
+		["Left Shoulder"] = { motor = mLS, base = mLS.C0 },
+		["Right Hip"] = { motor = mRH, base = mRH.C0 },
+		["Left Hip"] = { motor = mLH, base = mLH.C0 },
+	}
+	cur = {}
+	for k in pairs(joints) do cur[k] = { 0, 0, 0 } end
+	curRoot = CFrame.new()
+	return model
+end
+
+--=====================================================================
+-- RENDER LOOP
+--=====================================================================
+local function startLoop()
+	if conn then conn:Disconnect() end
+	conn = RunService.RenderStepped:Connect(function(dt)
+		if not rig or not rig.Parent then return end
+		local t = os.clock()
+		local eff = action
+		if eff == "idle" and (t - lastMove) < 0.4 then eff = "walk" end
+
+		local T, R = {}, CFrame.new()
+
+		if eff == "idle" then
+			local s, s2 = math.sin(t * 1.4), math.sin(t * 0.8 + 1)
+			T.Neck = { x = s2 * 0.05, y = s2 * 0.13 }
+			T["Right Shoulder"] = { x = s * 0.03, z = -0.06 }
+			T["Left Shoulder"] = { x = -s * 0.03, z = 0.06 }
+			T.RootJoint = { x = 0.012 + s * 0.012 }
+			R = CFrame.new(0, s * 0.02, 0)
+		elseif eff == "walk" then
+			phase += dt * 7.5
+			local s = math.sin(phase)
+			T["Right Hip"] = { x = s * 0.7 }
+			T["Left Hip"] = { x = -s * 0.7 }
+			T["Right Shoulder"] = { x = -s * 0.55, z = -0.05 }
+			T["Left Shoulder"] = { x = s * 0.55, z = 0.05 }
+			T.Neck = { x = 0.06 }
+			R = CFrame.new(0, math.abs(math.sin(phase)) * 0.14 - 0.02, 0)
+		elseif eff == "sit" then
+			R = CFrame.new(0, -1.45, 0.25)
+			T["Right Hip"] = { x = 1.55, z = 0.08 }
+			T["Left Hip"] = { x = 1.55, z = -0.08 }
+			T["Right Shoulder"] = { x = -0.35, z = -0.35 }
+			T["Left Shoulder"] = { x = -0.35, z = 0.35 }
+			T.RootJoint = { x = 0.12 }
+			T.Neck = { x = -0.05 }
+		elseif eff == "spread" then
+			R = CFrame.new(0, -1.5, 0.2)
+			T["Right Hip"] = { x = 1.32, z = 0.78 }
+			T["Left Hip"] = { x = 1.32, z = -0.78 }
+			T["Right Shoulder"] = { x = 0.4, z = -0.62 }
+			T["Left Shoulder"] = { x = 0.4, z = 0.62 }
+			T.RootJoint = { x = 0.26 }
+			T.Neck = { x = 0.12 }
+		elseif eff == "kneel" then
+			R = CFrame.new(0, -1.28, 0)
+			T["Right Hip"] = { x = 1.55, z = 0.1 }
+			T["Left Hip"] = { x = 1.55, z = -0.1 }
+			T["Right Shoulder"] = { x = 0.35, z = -0.12 }
+			T["Left Shoulder"] = { x = 0.35, z = 0.12 }
+			T.RootJoint = { x = 0.06 }
+			T.Neck = { x = -0.1 }
+		elseif eff == "squat" then
+			R = CFrame.new(0, -1.15, 0.1)
+			T["Right Hip"] = { x = 1.5, z = 0.14 }
+			T["Left Hip"] = { x = 1.5, z = -0.14 }
+			T["Right Shoulder"] = { x = 0.55, z = -0.3 }
+			T["Left Shoulder"] = { x = 0.55, z = 0.3 }
+			T.RootJoint = { x = -0.28, z = strain and math.sin(t * 20) * 0.07 or 0 }
+			T.Neck = { x = 0.25 }
+		elseif eff == "eat" then
+			R = CFrame.new(0, -0.95, 0.15)
+			T["Right Hip"] = { x = 1.3, z = 0.14 }
+			T["Left Hip"] = { x = 1.3, z = -0.14 }
+			T["Right Shoulder"] = { x = 0.8, z = -0.22 }
+			T["Left Shoulder"] = { x = 0.8, z = 0.22 }
+			T.RootJoint = { x = -0.62 }
+			T.Neck = { x = 0.55 + math.sin(t * 15) * 0.16 }
+		elseif eff == "lick" then
+			R = CFrame.new(0, -0.34, 0.8)
+			T.RootJoint = { x = -1.55, z = math.sin(t * 5) * 0.08 }
+			T["Right Hip"] = { x = -0.16, z = 0.05 }
+			T["Left Hip"] = { x = -0.16, z = -0.05 }
+			T["Right Shoulder"] = { x = 1.36, z = -0.18 }
+			T["Left Shoulder"] = { x = 1.36, z = 0.18 }
+			T.Neck = { x = 1.15, y = math.sin(t * 2) * 0.08 }
+		elseif eff == "ass" then
+			R = CFrame.new(0, -0.32, 0.78)
+			T.RootJoint = { x = -1.5, z = math.sin(t * 3.6) * 0.16 }
+			T["Right Hip"] = { x = -0.14, z = 0.05 }
+			T["Left Hip"] = { x = -0.14, z = -0.05 }
+			T["Right Shoulder"] = { x = 1.34, z = -0.16 }
+			T["Left Shoulder"] = { x = 1.34, z = 0.16 }
+			T.Neck = { x = 1.12, y = math.sin(t * 1.6) * 0.12 }
+		elseif eff == "sex" then
+			phase += dt * 5.2
+			local s = math.sin(phase)
+			R = CFrame.new(0, -0.34 + math.abs(s) * 0.05, 0.75 + s * 0.22)
+			T.RootJoint = { x = -1.42 + s * 0.1, z = s * 0.06 }
+			T["Right Hip"] = { x = -0.1 - s * 0.16, z = 0.06 }
+			T["Left Hip"] = { x = -0.1 - s * 0.16, z = -0.06 }
+			T["Right Shoulder"] = { x = 1.3, z = -0.2 }
+			T["Left Shoulder"] = { x = 1.3, z = 0.2 }
+			T.Neck = { x = 1.05 }
+		elseif eff == "anal" then
+			phase += dt * 3.6
+			local s = math.sin(phase)
+			R = CFrame.new(0, -0.46 + math.abs(s) * 0.04, 0.8 + s * 0.18)
+			T.RootJoint = { x = -1.58 + s * 0.08, z = s * 0.05 }
+			T["Right Hip"] = { x = 0.05 - s * 0.1, z = 0.14 }
+			T["Left Hip"] = { x = 0.05 - s * 0.1, z = -0.14 }
+			T["Right Shoulder"] = { x = 1.4, z = -0.28 }
+			T["Left Shoulder"] = { x = 1.4, z = 0.28 }
+			T.Neck = { x = 1.2 }
+		elseif eff == "ride" then
+			phase += dt * 5.6
+			local s = math.sin(phase)
+			R = CFrame.new(0, -1.0 + math.abs(s) * 0.3, 0.05)
+			T.RootJoint = { x = -0.1 + s * 0.1 }
+			T["Right Hip"] = { x = 1.45, z = 0.42 }
+			T["Left Hip"] = { x = 1.45, z = -0.42 }
+			T["Right Shoulder"] = { x = 0.5, z = -0.5 }
+			T["Left Shoulder"] = { x = 0.5, z = 0.5 }
+			T.Neck = { x = 0.2 }
+		elseif eff == "bj" then
+			phase += dt * 6.5
+			local s = math.sin(phase)
+			R = CFrame.new(0, -1.3, 0)
+			T["Right Hip"] = { x = 1.55, z = 0.1 }
+			T["Left Hip"] = { x = 1.55, z = -0.1 }
+			T["Right Shoulder"] = { x = 1.1, z = -0.16 }
+			T["Left Shoulder"] = { x = 1.1, z = 0.16 }
+			T.RootJoint = { x = -0.62 + s * 0.2 }
+			T.Neck = { x = 0.45 + s * 0.22 }
+		elseif eff == "hj" then
+			phase += dt * 9
+			local s = math.sin(phase)
+			T["Right Shoulder"] = { x = 1.25 + s * 0.35, z = -0.32 }
+			T["Left Shoulder"] = { x = 0.2, z = 0.08 }
+			T.Neck = { x = 0.5 }
+			T.RootJoint = { x = -0.16 }
+		elseif eff == "titfuck" then
+			phase += dt * 4.4
+			local s = math.sin(phase)
+			R = CFrame.new(0, -1.3, 0)
+			T["Right Hip"] = { x = 1.55, z = 0.12 }
+			T["Left Hip"] = { x = 1.55, z = -0.12 }
+			T["Right Shoulder"] = { x = 1.2, z = 0.55 }
+			T["Left Shoulder"] = { x = 1.2, z = -0.55 }
+			T.RootJoint = { x = -0.45 + s * 0.1 }
+			T.Neck = { x = 0.3 }
+		elseif eff == "kiss" then
+			T.RootJoint = { x = -0.18 }
+			T.Neck = { x = 0.28, z = math.sin(t * 2) * 0.08 }
+			T["Right Shoulder"] = { x = 1.2, z = 0.15 }
+			T["Left Shoulder"] = { x = 1.2, z = -0.15 }
+		elseif eff == "hug" then
+			T["Right Shoulder"] = { x = 1.5, z = 0.55 }
+			T["Left Shoulder"] = { x = 1.5, z = -0.55 }
+			T.Neck = { x = 0.15 }
+			R = CFrame.new(0, 0, -0.1)
+		elseif eff == "wave" then
+			T["Right Shoulder"] = { x = -0.15, z = -2.35 + math.sin(t * 12) * 0.35 }
+			T["Left Shoulder"] = { z = 0.08 }
+			T.Neck = { x = 0.05, y = 0.15 }
+			T.RootJoint = { z = 0.05 }
+		elseif eff == "dance" then
+			local s, s2 = math.sin(t * 5), math.sin(t * 2.5)
+			T.RootJoint = { x = 0.04, z = s * 0.16 }
+			T["Right Shoulder"] = { x = s2 * 0.4, z = -0.9 + s * 0.7 }
+			T["Left Shoulder"] = { x = -s2 * 0.4, z = 0.9 - s * 0.7 }
+			T["Right Hip"] = { x = s * 0.25, z = 0.1 }
+			T["Left Hip"] = { x = -s * 0.25, z = -0.1 }
+			T.Neck = { y = s * 0.25 }
+			R = CFrame.new(0, math.abs(s) * 0.1, 0)
+		elseif eff == "twerk" then
+			phase += dt * 9
+			local s = math.sin(phase)
+			R = CFrame.new(0, -0.55 + math.abs(s) * 0.12, 0.35)
+			T.RootJoint = { x = -0.55 + s * 0.18 }
+			T["Right Hip"] = { x = 0.75 + s * 0.3 }
+			T["Left Hip"] = { x = 0.75 - s * 0.3 }
+			T["Right Shoulder"] = { x = 0.9, z = -0.2 }
+			T["Left Shoulder"] = { x = 0.9, z = 0.2 }
+			T.Neck = { x = 0.6 }
+		elseif eff == "jump" then
+			phase += dt
+			local p = math.clamp(phase / 0.55, 0, 1)
+			R = CFrame.new(0, math.sin(p * math.pi) * 2.2, 0)
+			T["Right Hip"] = { x = 0.5 * (1 - p) }
+			T["Left Hip"] = { x = 0.5 * (1 - p) }
+			T["Right Shoulder"] = { x = -0.4, z = -1.6 }
+			T["Left Shoulder"] = { x = -0.4, z = 1.6 }
+			T.Neck = { x = 0.2 }
+		end
+
+		local a = math.clamp(dt * 12, 0, 1)
+		for k, j in pairs(joints) do
+			local c = cur[k]
+			local tgt = T[k]
+			if tgt then
+				c[1] += ((tgt.x or 0) - c[1]) * a
+				c[2] += ((tgt.y or 0) - c[2]) * a
+				c[3] += ((tgt.z or 0) - c[3]) * a
+			else
+				c[1] -= c[1] * a
+				c[2] -= c[2] * a
+				c[3] -= c[3] * a
+			end
+			local piv = j.pivot or CFrame.new()
+			j.motor.C0 = j.base * piv * CFrame.Angles(c[1], c[2], c[3]) * piv:Inverse()
+		end
+
+		local lift = (eff == "ass" or eff == "twerk" or eff == "sex"
+			or eff == "anal" or eff == "lick") and 1 or 0
+		skirtAmt += (lift - skirtAmt) * a
+		rigParts.skirt.Size = Vector3.new(2.34 - 0.34 * skirtAmt, 0.95 - 0.6 * skirtAmt, 1.36 - 0.26 * skirtAmt)
+		rigParts.skirt.Position = rigParts.torso.Position
+			+ rigParts.torso.CFrame:VectorToWorldSpace(Vector3.new(0, -0.9 + 0.18 * skirtAmt, 0))
+
+		gluteAmt += (lift - gluteAmt) * a
+		local jig = 1 + math.sin(t * (eff == "twerk" and 16 or 8)) * 0.055 * gluteAmt
+		rigParts.gR.Size = Vector3.new(1.02, 0.98, 0.86) * jig
+		rigParts.gL.Size = Vector3.new(1.02, 0.98, 0.86) * jig
+
+		local bl = (eff == "ride" or eff == "sex" or eff == "titfuck" or eff == "bounce") and 1 or 0
+		breastAmt += (bl - breastAmt) * a
+		local bj = 1 + math.sin(t * (eff == "ride" and 13 or 7)) * 0.07 * breastAmt
+		for _, bp in ipairs(rigParts.breasts) do
+			bp.Size = Vector3.new(0.78, 0.72, 0.72) * bj
+		end
+
+		curRoot = curRoot:Lerp(R, a)
+		rig.HumanoidRootPart.CFrame = posCF * curRoot
+	end)
+end
+
+--=====================================================================
+-- NUDITY
+--=====================================================================
+local function stripGirl()
+	if not rig or naked then return end
+	naked = true
+	rigParts.skirt.Transparency = 1
+	rigParts.torso.Color = SKIN
+	for _, p in ipairs(rigParts.breasts) do p.Transparency = 0 end
+	rigParts.pussy.Transparency = 0
+end
+
+local function dressGirl()
+	if not rig or not naked then return end
+	naked = false
+	rigParts.skirt.Transparency = 0
+	rigParts.torso.Color = SHIRT
+	for _, p in ipairs(rigParts.breasts) do p.Transparency = 1 end
+	rigParts.pussy.Transparency = 1
+end
+
+--=====================================================================
+-- PROPS
+--=====================================================================
+local function buildPoopModel()
+	local m = Instance.new("Model")
+	m.Name = "Poop"
+	local segs = {
+		{ 0.86, 0.17, 0.00, 0.00, POOP1 },
+		{ 0.70, 0.36, 0.10, 0.05, POOP1 },
+		{ 0.54, 0.52, -0.07, 0.03, POOP2 },
+		{ 0.38, 0.65, 0.06, -0.04, POOP2 },
+		{ 0.22, 0.73, 0.00, 0.02, POOP2 },
+	}
+	for i, s in ipairs(segs) do
+		local p = Instance.new("Part")
+		p.Name = "Seg" .. i
+		p.Shape = Enum.PartType.Ball
+		p.Size = Vector3.new(s[1], s[1] * 0.82, s[1])
+		p.Color = s[5]
+		p.Material = Enum.Material.Sand
+		p.Anchored = true
+		p.CanCollide = false
+		p.Massless = true
+		p.Position = Vector3.new(s[3], s[2], s[4])
+		p.Parent = m
+		if i == 1 then m.PrimaryPart = p end
+	end
+	for i = 1, 4 do
+		local c = Instance.new("Part")
+		c.Name = "Corn" .. i
+		c.Shape = Enum.PartType.Ball
+		c.Size = Vector3.new(0.1, 0.09, 0.1)
+		c.Color = CORN
+		c.Material = Enum.Material.SmoothPlastic
+		c.Anchored = true
+		c.CanCollide = false
+		c.Position = Vector3.new(math.random(-32, 32) / 100, math.random(15, 70) / 100, 0.34)
+		c.Parent = m
+	end
+	m.Parent = fxFolder
+	return m
+end
+
+local function stickPoop(m)
+	local torso = rigParts.torso
+	if not torso then return end
+	m:PivotTo(torso.CFrame * CFrame.new(0, -0.95, 0.72))
+	for _, p in ipairs(m:GetDescendants()) do
+		if p:IsA("BasePart") then
+			mk("WeldConstraint", { Part0 = torso, Part1 = p }, torso)
+		end
+	end
+	stuckPoop = m
+	setStatus("Poop is stuck in her ass. Walk to her and press Lick Ass.")
+end
+
+local function spawnPoop()
+	local torso = rigParts.torso
+	if not torso then return end
+	local start = (torso.CFrame * CFrame.new(0, -1.2, 0.5)).Position
+	local floor = floorAt(start)
+	local m = buildPoopModel()
+	local land = CFrame.new(floor) * CFrame.Angles(0, math.random() * 6.28, 0)
+	m:PivotTo(CFrame.new(start) * land.Rotation)
+	lastPoop = m
+
+	if math.random() <= 0.45 then
+		task.delay(0.45, function()
+			if m.Parent then
+				m:PivotTo(CFrame.new(start) * CFrame.Angles(0, math.random() * 6.28, 0))
+				stickPoop(m)
+			end
+		end)
+		return m
+	end
+
+	task.spawn(function()
+		local t0 = os.clock()
+		while true do
+			if not m.Parent then return end
+			local k = math.clamp((os.clock() - t0) / 0.36, 0, 1)
+			local e = k * k
+			m:PivotTo(CFrame.new(start:Lerp(land.Position, e)) * land.Rotation)
+			if k >= 1 then break end
+			RunService.RenderStepped:Wait()
+		end
+		for _, p in ipairs(m:GetDescendants()) do
+			if p:IsA("BasePart") then
+				TweenService:Create(p, TweenInfo.new(0.13), { Size = p.Size * Vector3.new(1.09, 0.8, 1.09) }):Play()
+			end
+		end
+		stink(m.PrimaryPart, STINK)
+	end)
+	return m
+end
+
+local function spawnPee(oy, oz)
+	local torso = rigParts.torso
+	if not torso then return end
+	local origin = (torso.CFrame * CFrame.new(0, oy or -1.05, oz or -0.3)).Position
+	local floorPos = floorAt(origin)
+
+	for i = 1, 22 do
+		task.spawn(function()
+			local d = fxPart(Enum.PartType.Ball, Vector3.new(0.16, 0.16, 0.16), PEEC, true)
+			local s = origin + Vector3.new(math.random(-10, 10) / 100, 0, math.random(-10, 10) / 100)
+			local e = floorPos + Vector3.new(math.random(-50, 50) / 100, 0.1, math.random(-50, 50) / 100)
+			for k = 1, 10 do
+				if not d.Parent then break end
+				local f = k / 10
+				d.CFrame = CFrame.new(s:Lerp(e, f) + Vector3.new(0, math.sin(f * math.pi) * 0.12, 0))
+				task.wait(0.02)
+			end
+			d:Destroy()
+		end)
+		task.wait(0.065)
+	end
+
+	local puddle = fxPart(Enum.PartType.Cylinder, Vector3.new(0.1, 0.2, 0.2), PEEC, true)
+	puddle.Transparency = 0.32
+	puddle.CFrame = CFrame.new(floorPos + Vector3.new(0, 0.06, -0.7)) * CFrame.Angles(0, 0, math.rad(90))
+	TweenService:Create(puddle, TweenInfo.new(1.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(0.1, 4.0, 4.0) }):Play()
+	task.delay(0.8, function()
+		if puddle.Parent then stink(puddle, Color3.fromRGB(215, 225, 130)) end
+	end)
+	task.delay(20, function()
+		if not puddle.Parent then return end
+		TweenService:Create(puddle, TweenInfo.new(2.2), { Transparency = 1 }):Play()
+		task.delay(2.4, function() puddle:Destroy() end)
+	end)
+	return puddle
+end
+
+--=====================================================================
+-- ACTIONS
+--=====================================================================
+local function setPersist(name)
+	token += 1
+	action = name
+	phase = 0
+	strain = false
+end
+
+local function run(name, seconds)
+	if not rig then return end
+	token += 1
+	local my = token
+	action = name
+	phase = 0
+	task.spawn(function()
+		task.wait(seconds)
+		if token == my then action = "idle" end
+	end)
+end
+
+local function step(dir, dist)
+	if not rig then return end
+	posCF = posCF + dir * wallClamp(dir, dist)
+	lastMove = os.clock()
+end
+
+local function arrowStep(name)
+	if not rig then return end
+	local fwd = -posCF.LookVector
+	local right = posCF.RightVector
+	if name == "up" then
+		posCF = posCF + Vector3.new(0, 0.6, 0)
+		lastMove = os.clock()
+	elseif name == "down" then
+		posCF = posCF - Vector3.new(0, 0.6, 0)
+		lastMove = os.clock()
+	elseif name == "left" then
+		step(Vector3.new(-right.X, 0, -right.Z).Unit, 0.7)
+	elseif name == "right" then
+		step(Vector3.new(right.X, 0, right.Z).Unit, 0.7)
+	elseif name == "fwd" then
+		step(Vector3.new(fwd.X, 0, fwd.Z).Unit, 0.7)
+	end
+end
+
+local function comeHere()
+	if not rig then return end
+	local c, hrp = char()
+	if not hrp then return end
+	local from = hrp.Position
+	local target = from + hrp.CFrame.LookVector * 3.6
+	target = Vector3.new(target.X, floorAt(target).Y, target.Z)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList()
+	local hit = WS:Raycast(from, target - from, rp)
+	if hit then
+		local dir = (target - from).Unit
+		target = hit.Position - dir * 1.3
+		target = Vector3.new(target.X, floorAt(target).Y, target.Z)
+	end
+	posCF = CFrame.lookAt(target, Vector3.new(from.X, target.Y, from.Z))
+end
+
+local function dropToFloor()
+	if not rig then return end
+	local y = floorAt(posCF.Position).Y
+	posCF = posCF - Vector3.new(0, posCF.Position.Y - y, 0)
+end
+
+local function walkTo(target, faceTarget)
+	if not rig then return end
+	local my = token
+	local start = posCF.Position
+	local dur = math.clamp((target - start).Magnitude / 6, 0.3, 2.4)
+	local t0 = os.clock()
+	action = "walk"
+	while true do
+		if token ~= my or not rig then return end
+		local k = math.clamp((os.clock() - t0) / dur, 0, 1)
+		local p = start:Lerp(target, k)
+		posCF = CFrame.lookAt(p, Vector3.new(faceTarget.X, p.Y, faceTarget.Z))
+		if k >= 1 then break end
+		RunService.RenderStepped:Wait()
+	end
+end
+
+local function eatPoop()
+	if not rig or not lastPoop or not lastPoop.Parent then return end
+	token += 1
+	local my = token
+	local poop = lastPoop
+	local pp = poop:GetPivot().Position
+	local dir = posCF.Position - pp
+	dir = Vector3.new(dir.X, 0, dir.Z)
+	if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, 1) end
+	local stand = pp + dir.Unit * 1.4
+	stand = Vector3.new(stand.X, floorAt(stand).Y, stand.Z)
+
+	task.spawn(function()
+		walkTo(stand, pp)
+		if token ~= my then return end
+		action, phase = "eat", 0
+		for _ = 1, 3 do
+			if token ~= my or not poop.Parent then return end
+			task.wait(0.32)
+		end
+		local headPos = rigParts.head.Position
+		local parts = {}
+		for _, p in ipairs(poop:GetDescendants()) do
+			if p:IsA("BasePart") then
+				table.insert(parts, { part = p, from = p.CFrame, size = p.Size })
+			end
+		end
+		local t1 = os.clock()
+		while os.clock() - t1 < 0.5 do
+			local k = math.clamp((os.clock() - t1) / 0.5, 0, 1)
+			for _, d in ipairs(parts) do
+				if d.part.Parent then
+					d.part.CFrame = d.from:Lerp(CFrame.new(headPos), k)
+					d.part.Size = d.size * (1 - k * 0.85)
+				end
+			end
+			RunService.RenderStepped:Wait()
+		end
+		poop:Destroy()
+		lastPoop = nil
+		task.wait(0.3)
+		if token == my then action = "idle" end
+	end)
+end
+
+local function lickAss()
+	if not rig then return end
+	if not stuckPoop or not stuckPoop.Parent then
+		setStatus("Nothing stuck. Make her poop first.")
+		return
+	end
+	local c, hrp, hum = char()
+	if not hrp then return end
+	if (hrp.Position - posCF.Position).Magnitude > 8 then
+		setStatus("Too far away. Walk to her first.")
+		return
+	end
+
+	token += 1
+	local my = token
+	local poop = stuckPoop
+	stuckPoop = nil
+	setStatus("")
+
+	stripGirl()
+	facePlayer()
+	action, phase = "lick", 0
+
+	-- place the player behind her butt
+	playerFreeze(true)
+	local buttPos = posCF.Position + posCF.LookVector * 1.35
+	local behind = CFrame.new(buttPos + Vector3.new(0, 2.0, 0), posCF.Position + Vector3.new(0, 1.1, 0))
+	behind = behind * CFrame.Angles(math.rad(38), 0, 0)
+	TweenService:Create(hrp, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ CFrame = behind }):Play()
+
+	task.spawn(function()
+		task.wait(0.9)
+		if token ~= my or not rig then return end
+		local headPos = rigParts.head.Position
+		local parts = {}
+		for _, p in ipairs(poop:GetDescendants()) do
+			if p:IsA("BasePart") then
+				table.insert(parts, { part = p, from = p.CFrame, size = p.Size })
+			end
+		end
+		local t1 = os.clock()
+		while os.clock() - t1 < 0.55 do
+			if token ~= my then return end
+			local k = math.clamp((os.clock() - t1) / 0.55, 0, 1)
+			local mouth = hrp.CFrame * CFrame.new(0, 0.9, -0.6)
+			for _, d in ipairs(parts) do
+				if d.part.Parent then
+					d.part.CFrame = d.from:Lerp(mouth, k)
+					d.part.Size = d.size * (1 - k * 0.9)
+				end
+			end
+			RunService.RenderStepped:Wait()
+		end
+		poop:Destroy()
+		lastPoop = nil
+
+		-- first time: strip the player and give him a dick
+		if not playerNaked then
+			stripPlayer()
+			addDick()
+		end
+
+		lickCount += 1
+		if lickCount >= 3 then
+			lickCount = 0
+			setStatus("Three licks! He cums everywhere.")
+			task.wait(0.25)
+			cumBurst(1.2)
+		else
+			setStatus("Lick " .. lickCount .. "/3")
+		end
+
+		task.wait(0.5)
+		if token ~= my then return end
+		playerFreeze(false)
+		action = "idle"
+	end)
+end
+
+local function seePee()
+	if not rig then return end
+	token += 1
+	local my = token
+	stripGirl()
+	facePlayer()
+	action, phase = "spread", 0
+	task.spawn(function()
+		task.wait(1.0)
+		if token ~= my or not rig then return end
+		spawnPee(-1.15, -0.35)
+		task.wait(2.2)
+		if token == my then action = "sit" end
+	end)
+end
+
+local function stopAll()
+	token += 1
+	action = "idle"
+	phase = 0
+	strain = false
+	playerFreeze(false)
+end
+
+--=====================================================================
+-- POSITIONS (sex)
+--=====================================================================
+local function placePlayerBehind(dist, yOff, lean)
+	local c, hrp = char()
+	if not hrp then return end
+	playerFreeze(true)
+	local p = posCF.Position + posCF.LookVector * dist
+	local cf = CFrame.lookAt(p + Vector3.new(0, yOff, 0), posCF.Position + Vector3.new(0, yOff - 0.6, 0))
+		* CFrame.Angles(math.rad(lean), 0, 0)
+	basePlayerCF = cf
+	hrp.CFrame = cf
+end
+
+local function placePlayerFront(dist, yOff, lean)
+	local c, hrp = char()
+	if not hrp then return end
+	playerFreeze(true)
+	local p = posCF.Position - posCF.LookVector * dist
+	local cf = CFrame.lookAt(p + Vector3.new(0, yOff, 0), posCF.Position + Vector3.new(0, yOff + 0.4, 0))
+		* CFrame.Angles(math.rad(lean), 0, 0)
+	basePlayerCF = cf
+	hrp.CFrame = cf
+end
+
+local function thrustWith(cf, amp, speed, lean)
+	local c, hrp = char()
+	if not hrp then return end
+	local my = token
+	task.spawn(function()
+		while token == my and rig do
+			local s = math.sin(os.clock() * speed)
+			hrp.CFrame = cf * CFrame.new(0, 0, s * amp) * CFrame.Angles(math.rad(lean), 0, 0)
+			RunService.RenderStepped:Wait()
+		end
+	end)
+end
+
+local function sexAction(kind)
+	if not rig then return end
+	token += 1
+	local my = token
+	stripGirl()
+	stripPlayer()
+	addDick()
+
+	if kind == "sex" or kind == "anal" then
+		faceAway()
+		action, phase = kind, 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerBehind(1.5, 2.1, 30)
+			thrustWith(basePlayerCF, 0.24, 5.2, 30)
+		end)
+		setStatus(kind == "anal" and "Anal" or "Sex")
+	elseif kind == "ride" then
+		facePlayer()
+		action, phase = "ride", 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerBehind(0.35, 1.5, -12)
+			thrustWith(basePlayerCF, 0.14, 5.6, -12)
+		end)
+		setStatus("Riding")
+	elseif kind == "bj" then
+		facePlayer()
+		action, phase = "bj", 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerFront(1.7, 3.0, 0)
+		end)
+		setStatus("Blowjob")
+	elseif kind == "hj" then
+		facePlayer()
+		action, phase = "hj", 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerFront(1.6, 3.0, 0)
+		end)
+		setStatus("Handjob")
+	elseif kind == "titfuck" then
+		facePlayer()
+		action, phase = "titfuck", 0
+		task.spawn(function()
+			task.wait(0.4)
+			if token ~= my then return end
+			placePlayerFront(1.6, 3.2, 12)
+			thrustWith(basePlayerCF, 0.1, 4.4, 12)
+		end)
+		setStatus("Titfuck")
+	elseif kind == "kiss" then
+		facePlayer()
+		action = "kiss"
+		task.spawn(function()
+			task.wait(0.3)
+			if token ~= my then return end
+			placePlayerFront(1.6, 2.9, 0)
+		end)
+		setStatus("Kissing")
+	elseif kind == "hug" then
+		facePlayer()
+		action = "hug"
+		task.spawn(function()
+			task.wait(0.3)
+			if token ~= my then return end
+			placePlayerFront(1.7, 3.0, 0)
+		end)
+		setStatus("Hugging")
+	end
+end
+
+--=====================================================================
+-- SPAWN / REMOVE
+--=====================================================================
+local function removeGirl()
+	if rig then rig:Destroy() end
+	rig, joints, lastPoop, stuckPoop = nil, nil, nil, nil
+	rigParts = {}
+	if conn then conn:Disconnect(); conn = nil end
+	if fxFolder then fxFolder:Destroy(); fxFolder = nil end
+	action = "idle"
+	pad.Visible = false
+	setStatus("")
+end
+
+local function spawnGirl()
+	if rig then removeGirl() end
+	fxFolder = Instance.new("Folder")
+	fxFolder.Name = "GirlGameFX"
+	fxFolder.Parent = WS
+
+	local c, hrp = char()
+	local originCF = hrp and hrp.CFrame or CAM.CFrame
+	local from = originCF.Position
+	local pos = from + originCF.LookVector * 4.5
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList()
+	local hit = WS:Raycast(from, pos - from, rp)
+	if hit then
+		pos = hit.Position - (pos - from).Unit * 1.35
+	end
+	pos = Vector3.new(pos.X, floorAt(pos).Y, pos.Z)
+
+	naked = false
+	lickCount = 0
+	posCF = CFrame.lookAt(pos, Vector3.new(from.X, pos.Y, from.Z))
+	rig = buildRig(posCF)
+	action = "idle"
+	startLoop()
+end
+
+--=====================================================================
+-- TAP THE GIRL
+--=====================================================================
+UIS.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.UserInputType ~= Enum.UserInputType.Touch
+		and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+	if not rig then return end
+	local ray = CAM:ViewportPointToRay(input.Position.X, input.Position.Y)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = { LP.Character }
+	local hit = WS:Raycast(ray.Origin, ray.Direction * 600, rp)
+	if hit and hit.Instance and hit.Instance:IsDescendantOf(rig) then
+		pad.Visible = not pad.Visible
+	end
+end)
+
+LP.CharacterAdded:Connect(function()
+	playerNaked, playerDick, playerSaved, basePlayerCF = false, nil, nil, nil
+end)
+
+--=====================================================================
+-- BUTTONS
+--=====================================================================
+local function bindHold(btn, fn)
+	local held = false
+	btn.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			held = true
+			fn()
+			task.spawn(function()
+				task.wait(0.22)
+				while held and rig do
+					fn()
+					task.wait(0.055)
+				end
+			end)
+		end
+	end)
+	btn.InputEnded:Connect(function() held = false end)
+	btn.MouseLeave:Connect(function() held = false end)
+end
+
+bindHold(btnUp, function() arrowStep("up") end)
+bindHold(btnDown, function() arrowStep("down") end)
+bindHold(btnLeft, function() arrowStep("left") end)
+bindHold(btnRight, function() arrowStep("right") end)
+
+local actions = {
+	{ "Idle", function() stopAll() end },
+	{ "Come Here", function() comeHere() end },
+	{ "Walk", function() setPersist("walk") end },
+	{ "Sit", function() setPersist("sit") end },
+	{ "Spread", function() setPersist("spread") end },
+	{ "Drop", function() dropToFloor() end },
+	{ "Strip", function() stripGirl() end },
+	{ "Dress", function() dressGirl() end },
+	{ "Poop", function()
+		if not rig then return end
+		token += 1
+		local my = token
+		action, phase, strain = "squat", 0, true
+		task.spawn(function()
+			task.wait(0.9)
+			if token ~= my then return end
+			spawnPoop()
+			task.wait(0.6)
+			strain = false
+			task.wait(0.5)
+			if token == my then action = "idle" end
+		end)
+	end },
+	{ "Pee", function()
+		if not rig then return end
+		token += 1
+		local my = token
+		action, phase = "squat", 0
+		task.spawn(function()
+			task.wait(0.7)
+			if token ~= my then return end
+			spawnPee()
+			task.wait(1.5)
+			if token == my then
+				action = "idle"
+				if not naked then
+					task.wait(1.2)
+					if token == my then seePee() end
+				end
+			end
+		end)
+	end },
+	{ "Eat Poop", function() eatPoop() end },
+	{ "Lick Ass", function() lickAss() end },
+	{ "Show Ass", function() run("ass", 3.4) end },
+	{ "Kneel", function() setPersist("kneel") end },
+	{ "Wave", function() run("wave", 2.6) end },
+	{ "Dance", function() setPersist("dance") end },
+	{ "Twerk", function() setPersist("twerk") end },
+	{ "Jump", function() run("jump", 0.7) end },
+	{ "Sex", function() sexAction("sex") end },
+	{ "Anal", function() sexAction("anal") end },
+	{ "Ride", function() sexAction("ride") end },
+	{ "Blowjob", function() sexAction("bj") end },
+	{ "Handjob", function() sexAction("hj") end },
+	{ "Titfuck", function() sexAction("titfuck") end },
+	{ "Kiss", function() sexAction("kiss") end },
+	{ "Hug", function() sexAction("hug") end },
+	{ "Cum", function() cumBurst(1) end },
+	{ "Move Pad", function() pad.Visible = not pad.Visible end },
+	{ "Stop", function() stopAll() end },
+	{ "Remove", function() removeGirl() end },
+}
+
+for i, item in ipairs(actions) do
+	local b = mk("TextButton", {
+		LayoutOrder = i, BackgroundColor3 = BTN, Text = item[1],
+		Font = Enum.Font.GothamSemibold, TextSize = 12, TextColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0, AutoButtonColor = true,
+	}, body)
+	mk("UICorner", { CornerRadius = UDim.new(0, 9) }, b)
+	b.MouseButton1Click:Connect(item[2])
+end
+
+closeBtn.MouseButton1Click:Connect(function() panel.Visible = false end)
+
+--=====================================================================
+-- PART 2 HOOKS: more positions, orgasm meter, pregnancy, sound cues,
+-- cum cleanup, camera lock, group scenes.
+--=====================================================================
